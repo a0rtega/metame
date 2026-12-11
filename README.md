@@ -56,6 +56,18 @@ source .venv/bin/activate
 python -m pip install -e .
 ```
 
+### Install with radare2
+
+metame is available for Linux and macOS through the [radare2 package manager][2].
+Install radare2, Python 3, and CMake before you run these commands.
+
+```sh
+r2pm -U
+r2pm -i metame
+```
+
+Run `r2pm -r metame -h` to check the installation.
+
 ## Usage
 
 ```
@@ -69,4 +81,5 @@ Use `metame -h` for help.
 This project is released under the terms of the MIT license.
 
 [1]: https://rada.re/
+[2]: https://github.com/radareorg/radare2-pm
 
