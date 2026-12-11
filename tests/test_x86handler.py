@@ -79,3 +79,19 @@ class X86HandlerTest(unittest.TestCase):
             handler.replace_fcn_opcodes({"ops": [first, second, third]}),
             [{"offset": 0x1010, "newbytes": "6690"}],
         )
+
+    def test_immediate_moves_to_esp_have_no_stack_based_replacement(self):
+        handler = X86Handler(32, force_replace=True)
+        for value in ("0", "1", "0x0", "0x1", "0x2a"):
+            with self.subTest(value=value):
+                op = self.operation(handler, 0x1000, f"mov esp, {value}")
+                self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
+    def test_immediate_moves_to_other_registers_are_still_mutable(self):
+        handler = X86Handler(32, force_replace=True)
+        for value in ("0", "1", "0x2a"):
+            with self.subTest(value=value):
+                op = self.operation(handler, 0x1000, f"mov eax, {value}")
+                [replacement] = handler.replace_fcn_opcodes({"ops": [op]})
+                self.assertEqual(replacement["offset"], 0x1000)
+                self.assertEqual(len(replacement["newbytes"]), len(op["bytes"]))

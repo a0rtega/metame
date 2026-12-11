@@ -39,6 +39,8 @@ class X86Handler:
     def init_mutations(self):
         if self.bits == 32:
             self.mutables = frozenset(["nop","acmp","or","xor","sub","mov"])
+            # Immediate MOV replacements use the stack. ESP must keep its value during the replacement.
+            mov_imm_reg = r"e(?:[a-d]x|[sd]i|bp)"
             self.X86_SUBS = [
                 (
                     ((re.compile(r"^mov (?P<a>e..), (?P<b>(?P=a))$"),), "mov {a}, {b}", True),
@@ -61,17 +63,17 @@ class X86Handler:
                     ((re.compile(r"^sub (?P<a>e..), (?P<b>(?P=a))$"),), "sub {a}, {b}", True),
                 ),
                 (
-                    ((re.compile(r"^mov (?P<a>e..), (?P<b>0?x?0)$"),), "mov {a}, {b}", True),
+                    ((re.compile(rf"^mov (?P<a>{mov_imm_reg}), (?P<b>0?x?0)$"),), "mov {a}, {b}", True),
                     ((), "pushfd; xor {a}, {a}; popfd; %s" % self.get_nops(1), False),
                     ((), "pushfd; sub {a}, {a}; popfd; %s" % self.get_nops(1), False),
                     ((), "pushfd; and {a}, 0; popfd", False),
                 ),
                 (
-                    ((re.compile(r"^mov (?P<a>e..), (?P<b>0?x?1)$"),), "mov {a}, {b}", True),
+                    ((re.compile(rf"^mov (?P<a>{mov_imm_reg}), (?P<b>0?x?1)$"),), "mov {a}, {b}", True),
                     ((), "pushfd; xor {a}, {a}; inc {a}; popfd", False),
                 ),
                 (
-                    ((re.compile(r"^mov (?P<a>e..), (?P<b>0?x?([0-7][0-9A-Fa-f]|[0-9A-Fa-f]))$"),), "mov {a}, {b}", True),
+                    ((re.compile(rf"^mov (?P<a>{mov_imm_reg}), (?P<b>0?x?([0-7][0-9A-Fa-f]|[0-9A-Fa-f]))$"),), "mov {a}, {b}", True),
                     ((), "push {b}; pop {a}; %s" % self.get_nops(2), False),
                     ((), "%s; push {b}; pop {a}" % self.get_nops(2), False),
                     ((), "%s; push {b}; %s; pop {a}" % (self.get_nops(1), self.get_nops(1)), False),

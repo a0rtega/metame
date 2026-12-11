@@ -8,6 +8,19 @@ try:
 except:
     import json
 
+
+def _non_overlapping_patches(patches):
+    selected = []
+    next_offset = None
+    for candidate in sorted(patches, key=lambda patch: patch["offset"]):
+        offset = candidate["offset"]
+        if next_offset is not None and offset < next_offset:
+            continue
+        selected.append(candidate)
+        next_offset = offset + len(candidate["newbytes"]) // 2
+    return selected
+
+
 class R2Parser:
     def __init__(self, filename, anal, debug=False, force_replace=False, write=False):
         self.debug = debug
@@ -43,9 +56,10 @@ class R2Parser:
                 except:
                     print("[ERROR] Error disassembling function %s" % f["name"])
                 replacements += arch.replace_fcn_opcodes(fcn_ctx)
-        return replacements
+        return _non_overlapping_patches(replacements)
 
     def patch_binary(self, patches):
+        patches = _non_overlapping_patches(patches)
         print("[INFO] Patching binary")
         for w in patches:
             self.r2.cmd("wx %s @%s" % (w["newbytes"], w["offset"]))
