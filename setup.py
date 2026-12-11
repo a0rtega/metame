@@ -10,7 +10,7 @@ setup(
   url                   = 'https://github.com/a0rtega/metame',
   download_url          = 'https://github.com/a0rtega/metame/archive/master.tar.gz',
   scripts               = ['scripts/metame'],
-  install_requires      = ["keystone-engine", "r2pipe"],
+  install_requires      = ["keystone-engine", "r2pipe>=2.1.0"],
   keywords              = ['metamorphic', 'code', 'engine'],
   classifiers = [
                         'Topic :: Security',
