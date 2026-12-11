@@ -3,3 +3,5 @@
 /build/
 /dist/
 /*.egg-info/
+/tests/hello_world_x86
+/tests/hello_world_x64
