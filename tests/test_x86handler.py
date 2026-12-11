@@ -1,0 +1,81 @@
+import random
+import unittest
+from unittest.mock import patch
+
+from metame.x86handler import X86Handler
+
+
+class X86HandlerTest(unittest.TestCase):
+    def operation(self, handler, address, opcode):
+        return {
+            "addr": address,
+            "type": "acmp" if opcode.startswith("test ") else opcode.split()[0],
+            "opcode": opcode,
+            "bytes": handler.assemble_code(opcode),
+        }
+
+    def test_register_moves_do_not_use_the_stack(self):
+        for bits, opcode in ((32, "mov edx, esi"), (64, "mov rdx, rsi")):
+            with self.subTest(bits=bits):
+                handler = X86Handler(bits, force_replace=True)
+                op = self.operation(handler, 0x1000, opcode)
+                self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
+    def test_nop_patch_preserves_each_entry_byte(self):
+        for bits in (32, 64):
+            handler = X86Handler(bits, force_replace=True)
+            pairs = {"6690", "2690", "2e90", "3690", "3e90"}
+            if bits == 64:
+                pairs.add("4890")
+            expected = {
+                1: {"90"},
+                2: pairs,
+                3: {pair + "90" for pair in pairs} | {"90" + pair for pair in pairs},
+            }
+            if bits == 64:
+                expected[4] = {first + second for first in pairs for second in pairs}
+
+            with patch("metame.x86handler.random.choice", side_effect=random.Random(42).choice):
+                for size, encodings in expected.items():
+                    with self.subTest(bits=bits, size=size):
+                        actual = {handler.assemble_code(handler.get_nops(size)) for _ in range(512)}
+                        self.assertEqual(actual, encodings)
+
+            nops = [self.operation(handler, 0x1000 + index, "nop") for index in range(3)]
+            for size in (2, 3):
+                with self.subTest(bits=bits, patch_size=size):
+                    [replacement] = handler.replace_fcn_opcodes({"ops": nops[:size]})
+                    self.assertEqual(replacement["offset"], 0x1000)
+                    self.assertIn(replacement["newbytes"], expected[size])
+
+    def test_32_bit_register_semantics_in_64_bit_mode(self):
+        handler = X86Handler(64, force_replace=True)
+        for register in ("eax", "r8d", "r9d"):
+            for mnemonic in ("mov", "test", "or"):
+                with self.subTest(register=register, mnemonic=mnemonic):
+                    op = self.operation(handler, 0x1000, f"{mnemonic} {register}, {register}")
+                    self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
+    def test_full_width_test_and_or_are_still_mutable(self):
+        for bits, register in ((32, "eax"), (64, "rax"), (64, "r10")):
+            with self.subTest(bits=bits, register=register):
+                handler = X86Handler(bits, force_replace=True)
+                op = self.operation(handler, 0x1000, f"test {register}, {register}")
+                expected = handler.assemble_code(f"or {register}, {register}")
+                self.assertEqual(
+                    handler.replace_fcn_opcodes({"ops": [op]}),
+                    [{"offset": 0x1000, "newbytes": expected}],
+                )
+
+    def test_nop_match_starts_after_a_gap(self):
+        with patch("metame.x86handler.random.choice", side_effect=lambda options: options[0]):
+            handler = X86Handler(64, force_replace=True)
+        first = self.operation(handler, 0x1000, "nop")
+        second = self.operation(handler, 0x1010, "nop")
+        second["offset"] = second.pop("addr")
+        third = self.operation(handler, 0x1011, "nop")
+        self.assertEqual(handler.replace_fcn_opcodes({"ops": [first, second]}), [])
+        self.assertEqual(
+            handler.replace_fcn_opcodes({"ops": [first, second, third]}),
+            [{"offset": 0x1010, "newbytes": "6690"}],
+        )
