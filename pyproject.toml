@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "metame"
+version = "0.4.1"
+description = "A metamorphic code engine for arbitrary executables"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Alberto Ortega", email = "aortega.lms+metame@gmail.com" }]
+keywords = ["metamorphic", "code", "engine"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+]
+dependencies = ["keystone-engine", "r2pipe>=2.1.0"]
+
+[project.urls]
+Homepage = "https://github.com/a0rtega/metame"
+
+[project.scripts]
+metame = "metame:main"
+
+[tool.setuptools]
+packages = ["metame"]

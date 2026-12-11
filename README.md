@@ -35,20 +35,25 @@ Here another example on how it can mutate a NOP sled into equivalent code:
 
 ## Installation
 
+```sh
+python3 -m pip install metame
 ```
-pip install metame
+
+This also installs the Python dependencies. The system `radare2` executable
+must be on your `PATH`. See the [radare2 website][1] for installation instructions.
+
+`simplejson` is optional and can speed up JSON parsing.
+
+```sh
+python3 -m pip install simplejson
 ```
 
-This should also install the requirements.
+To work from a checkout, create a virtual environment using your system Python.
 
-You will also need [radare2][1]. Refer to the official website for
-installation instructions.
-
-`simplejson` is also a "nice to have" for a small performance
-boost:
-
-```
-pip install simplejson
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
 ```
 
 ## Usage
@@ -63,5 +68,5 @@ Use `metame -h` for help.
 
 This project is released under the terms of the MIT license.
 
-[1]: http://radare.org/
+[1]: https://rada.re/
 
