@@ -23,15 +23,51 @@ It currently supports the following architectures:
 Also, it supports a variety of file formats, as [radare2][1] is used for
 file parsing and code analysis.
 
-Example of code before and after mutation:
+## Mutation examples
 
-![alt text](https://raw.githubusercontent.com/a0rtega/metame/master/screens/screen1.png "Spot the differences")
+These radare2 excerpts show changes in two test binaries built from [tests/hello_world.c](tests/hello_world.c).
 
-Hint: Two instructions have been replaced in this snippet.
+### Register assignment in `hello_world_x86`
 
-Here is another example of how it can mutate a NOP sled into equivalent code.
+In `main`, metame replaces `mov eax, 0` with three instructions that set `eax` to zero and preserve the flags.
 
-![alt text](https://raw.githubusercontent.com/a0rtega/metame/master/screens/screen2.png "Spot the differences")
+**Original**
+
+```asm
+0x08078993      83c410         add esp, 0x10
+0x08078996      b800000000     mov eax, 0
+0x0807899b      8b4dfc         mov ecx, dword [ebp - 4]
+```
+
+**Mutated**
+
+```asm
+0x08078993      83c410         add esp, 0x10
+0x08078996      9c             pushfd
+0x08078997      83e000         and eax, 0
+0x0807899a      9d             popfd
+0x0807899b      8b4dfc         mov ecx, dword [ebp - 4]
+```
+
+### Zero check in `hello_world_x64`
+
+metame replaces both instructions before `je`. Both versions set `edx` to zero and jump to `0x480dd3` if `r9` is zero.
+
+**Original**
+
+```asm
+0x00480da0      31d2           xor edx, edx
+0x00480da2      4d85c9         test r9, r9
+0x00480da5      742c           je 0x480dd3
+```
+
+**Mutated**
+
+```asm
+0x00480da0      29d2           sub edx, edx
+0x00480da2      4d09c9         or r9, r9
+0x00480da5      742c           je 0x480dd3
+```
 
 ## Installation
 
