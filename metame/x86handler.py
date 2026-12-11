@@ -212,17 +212,20 @@ class X86Handler:
                         for m in ms:
                             for idx in m.groupdict().keys():
                                 res_ass = res_ass.replace("{%s}" % idx, m.groupdict()[idx])
+                        op = fcn_ctx["ops"][count]
+                        address = op.get("addr")
+                        if address is None:
+                            address = op["offset"]
                         if self.debug:
                             print("[DEBUG] Replacing instruction at %s (%s) with: %s ... " % (
-                                    hex(fcn_ctx["ops"][count]["offset"]),
-                                    fcn_ctx["ops"][count]["opcode"],
+                                    hex(address),
+                                    op["opcode"],
                                     res_ass))
                         # Assemble new code
                         new_assembly = self.assemble_code(res_ass)
                         # Check if new assembly is equal in size
                         if len(new_assembly) == opcodes_len:
-                            replacements.append({"offset": fcn_ctx["ops"][count]["offset"],
-                                                 "newbytes": new_assembly})
+                            replacements.append({"offset": address, "newbytes": new_assembly})
                             # Avoid patching over again
                             count += count_2 - 1
                             # Restart mutations to reseed random nops
