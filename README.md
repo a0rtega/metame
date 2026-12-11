@@ -9,16 +9,16 @@ From Wikipedia:
 > This is used by computer viruses to avoid the pattern recognition of
 > anti-virus software.
 
-metame implementation works this way:
+The metame implementation works this way.
 
 1. Open a given binary and analyze the code
-2. Randomly replace instructions with equivalences in logic and size
+2. Randomly replace instructions with equivalent instructions of the same size
 3. Copy and patch the original binary to generate a mutated variant
 
 It currently supports the following architectures:
 
-- x86 32 bits
-- x86 64 bits
+- 32-bit x86
+- 64-bit x86
 
 Also, it supports a variety of file formats, as [radare2][1] is used for
 file parsing and code analysis.
@@ -29,7 +29,7 @@ Example of code before and after mutation:
 
 Hint: Two instructions have been replaced in this snippet.
 
-Here another example on how it can mutate a NOP sled into equivalent code:
+Here is another example of how it can mutate a NOP sled into equivalent code.
 
 ![alt text](https://raw.githubusercontent.com/a0rtega/metame/master/screens/screen2.png "Spot the differences")
 
