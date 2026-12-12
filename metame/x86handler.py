@@ -38,8 +38,9 @@ class X86Handler:
 
     def init_mutations(self):
         self.mutables = frozenset(("nop", "acmp", "or", "xor", "sub", "mov", "lea"))
+        register32 = r"e(?:[a-d]x|[sd]i|[bs]p)"
         if self.bits == 32:
-            register = r"e(?:[a-d]x|[sd]i|[bs]p)"
+            register = register32
             lea_base = r"e(?:[a-d]x|[sd]i)"
             # Immediate MOV replacements use the stack. ESP must keep its value during the replacement.
             mov_imm_reg = r"e(?:[a-d]x|[sd]i|bp)"
@@ -82,6 +83,7 @@ class X86Handler:
                 ),
             ]
         else:
+            register32 = rf"(?:{register32}|r(?:[89]|1[0-5])d)"
             register = r"r(?:[a-d]x|[sd]i|[bs]p|[89]|1[0-5])"
             lea_base = r"r(?:[a-d]x|[sd]i|[89]|1[0145])"
             self.X86_SUBS = [
@@ -114,6 +116,12 @@ class X86Handler:
         self.X86_SUBS.append((
             ((re.compile(rf"^mov (?P<a>{register}), {source}$"),), "mov {a}, {b}", True),
             ((re.compile(rf"^lea (?P<a>{register}), \[{source}\]$"),), "lea {a}, [{b}]", True),
+        ))
+
+        test_pair = re.compile(rf"^test (?P<a>{register32}), (?P<b>(?!(?P=a)\b){register32})$")
+        self.X86_SUBS.append((
+            ((test_pair,), "test {a}, {b}", True),
+            ((), "test {b}, {a}", False),
         ))
 
     def assemble_code(self, codestr):

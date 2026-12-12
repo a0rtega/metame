@@ -87,6 +87,28 @@ class X86HandlerTest(unittest.TestCase):
                     [{"offset": 0x1000, "newbytes": expected}],
                 )
 
+    def test_swap_of_distinct_32_bit_test_registers(self):
+        for bits, first, second in ((32, "edx", "esi"), (64, "edx", "esi"), (64, "r8d", "esi")):
+            handler = X86Handler(bits, force_replace=True)
+            for left, right in ((first, second), (second, first)):
+                with self.subTest(bits=bits, left=left, right=right):
+                    op = self.operation(handler, 0x1000, f"test {left}, {right}")
+                    expected = handler.assemble_code(f"test {right}, {left}")
+                    self.assertNotEqual(expected, op["bytes"])
+                    self.assertEqual(len(expected), len(op["bytes"]))
+                    self.assertEqual(
+                        handler.replace_fcn_opcodes({"ops": [op]}),
+                        [{"offset": 0x1000, "newbytes": expected}],
+                    )
+
+    def test_swap_of_test_operands_excludes_other_forms(self):
+        for bits in (32, 64):
+            handler = X86Handler(bits, force_replace=True)
+            for opcode in ("test dx, si", "test edx, 1", "test dword ptr [esi], edx"):
+                with self.subTest(bits=bits, opcode=opcode):
+                    op = self.operation(handler, 0x1000, opcode)
+                    self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
     def test_nop_match_starts_after_a_gap(self):
         with patch("metame.x86handler.random.choice", side_effect=lambda options: options[0]):
             handler = X86Handler(64, force_replace=True)
