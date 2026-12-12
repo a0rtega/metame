@@ -1,9 +1,12 @@
 
 def main():
+    import os
     import sys
     import shutil
     import metame.r2parser as r2parser
     import argparse
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
 
     parser = argparse.ArgumentParser(description="Metamorphic engine that modifies assembly code keeping the same functionality")
     parser.add_argument("-i", "--input", help="input file")
@@ -20,9 +23,20 @@ def main():
     patches = r.iterate_fcn()
     r.close()
 
-    shutil.copy(args.input, args.output)
+    output = Path(args.output).resolve()
+    if output.exists() and output.samefile(args.input):
+        parser.exit(1, "[ERROR] The input and output refer to the same file.\n")
 
-    r = r2parser.R2Parser(args.output, False, debug=args.debug, write=True)
-    r.patch_binary(patches)
-    r.close()
+    try:
+        with TemporaryDirectory(dir=output.parent) as directory:
+            staged_output = Path(directory) / output.name
+            shutil.copy(args.input, staged_output)
+            r = r2parser.R2Parser(str(staged_output), False, debug=args.debug, write=True)
+            try:
+                r.patch_binary(patches)
+            finally:
+                r.close()
+            os.replace(staged_output, output)
+    except r2parser.PatchWriteError as error:
+        parser.exit(1, f"[ERROR] {error}\n")
 

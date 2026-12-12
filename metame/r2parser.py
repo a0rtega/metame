@@ -21,6 +21,10 @@ def _non_overlapping_patches(patches):
     return selected
 
 
+class PatchWriteError(RuntimeError):
+    pass
+
+
 class R2Parser:
     def __init__(self, filename, anal, debug=False, force_replace=False, write=False):
         self.debug = debug
@@ -61,9 +65,17 @@ class R2Parser:
     def patch_binary(self, patches):
         patches = _non_overlapping_patches(patches)
         print("[INFO] Patching binary")
-        for w in patches:
-            self.r2.cmd("wx %s @%s" % (w["newbytes"], w["offset"]))
-        print("[INFO] Done, number of instructions changed: %s" % (len(patches)))
+        for confirmed, patch in enumerate(patches):
+            offset = patch["offset"]
+            new_bytes = patch["newbytes"]
+            self.r2.cmd(f"wx {new_bytes} @{offset}")
+            written = self.r2.cmd(f"p8 {len(new_bytes) // 2} @{offset}")
+            if not written or written.strip().lower() != new_bytes.lower():
+                raise PatchWriteError(
+                    f"Cannot verify the patch at {offset:#x}. "
+                    f"The writer confirmed {confirmed} of {len(patches)} patches."
+                )
+        print(f"[INFO] Done, number of instructions changed: {len(patches)}")
 
     def close(self):
         self.r2.quit()

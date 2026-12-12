@@ -1,10 +1,13 @@
 import json
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, call, patch
 
-from metame.r2parser import R2Parser
+from metame import main
+from metame.r2parser import PatchWriteError, R2Parser
 
 
 class R2ParserTest(unittest.TestCase):
@@ -42,9 +45,68 @@ class R2ParserTest(unittest.TestCase):
             {"offset": 0x1002, "newbytes": "3690"},
             {"offset": 0x1002, "newbytes": "3e90"},
         ]
+        self.r2.cmd.side_effect = ["", "2e90\n", "", "3690\n"]
         output = StringIO()
         with redirect_stdout(output):
             self.parser.patch_binary(patches)
 
-        self.assertEqual(self.r2.cmd.call_args_list, [call("wx 2e90 @4096"), call("wx 3690 @4098")])
+        self.assertEqual(
+            self.r2.cmd.call_args_list,
+            [call("wx 2e90 @4096"), call("p8 2 @4096"), call("wx 3690 @4098"), call("p8 2 @4098")],
+        )
         self.assertIn("number of instructions changed: 2", output.getvalue())
+
+    def test_patch_application_stops_at_a_rejected_write(self):
+        patches = [
+            {"offset": 0x1000, "newbytes": "2e90"},
+            {"offset": 0x1002, "newbytes": "3690"},
+            {"offset": 0x1004, "newbytes": "3e90"},
+        ]
+        responses = {
+            "wx 2e90 @4096": "",
+            "p8 2 @4096": "2e90\n",
+            "wx 3690 @4098": "",
+            "p8 2 @4098": "9090\n",
+            "wx 3e90 @4100": "",
+        }
+        self.r2.cmd.side_effect = responses.__getitem__
+
+        output = StringIO()
+        with redirect_stdout(output), self.assertRaisesRegex(PatchWriteError, r"at 0x1002.*1 of 3 patches"):
+            self.parser.patch_binary(patches)
+
+        self.assertNotIn(call("wx 3e90 @4100"), self.r2.cmd.call_args_list)
+        self.assertNotIn("[INFO] Done", output.getvalue())
+
+    def test_cli_discards_a_partially_patched_file(self):
+        for existing_output in (False, True):
+            with self.subTest(existing_output=existing_output), TemporaryDirectory() as directory:
+                source = Path(directory) / "input"
+                output = Path(directory) / "output"
+                source.write_bytes(b"input")
+                if existing_output:
+                    output.write_bytes(b"previous output")
+
+                analyzer = Mock()
+                writer = Mock()
+                argv = ["metame", "-i", str(source), "-o", str(output)]
+                stderr = StringIO()
+                with patch("sys.argv", argv), redirect_stderr(stderr), patch(
+                    "metame.r2parser.R2Parser", side_effect=[analyzer, writer]
+                ) as open_parser:
+                    def reject_patch(patches):
+                        staged_output = Path(open_parser.call_args.args[0])
+                        staged_output.write_bytes(b"partially patched")
+                        raise PatchWriteError("Cannot verify the patch at 0x1002.")
+
+                    writer.patch_binary.side_effect = reject_patch
+                    with self.assertRaises(SystemExit) as exit_error:
+                        main()
+
+                self.assertEqual(exit_error.exception.code, 1)
+                self.assertIn("Cannot verify the patch at 0x1002.", stderr.getvalue())
+                writer.close.assert_called_once_with()
+                self.assertEqual(source.read_bytes(), b"input")
+                if existing_output:
+                    self.assertEqual(output.read_bytes(), b"previous output")
+                self.assertEqual(set(Path(directory).iterdir()), {source, output} if existing_output else {source})
