@@ -78,6 +78,61 @@ class R2ParserTest(unittest.TestCase):
         self.assertNotIn(call("wx 3e90 @4100"), self.r2.cmd.call_args_list)
         self.assertNotIn("[INFO] Done", output.getvalue())
 
+    def test_cli_enables_risky_replacements_on_request(self):
+        info = json.dumps({"bin": {"arch": "x86", "bits": 64}})
+        op = {"addr": 0x1000, "type": "xor", "opcode": "xor edx, edx", "bytes": "31d2"}
+        for options, writes in (([], []), (["--risky"], [call("wx 29d2 @4096"), call("p8 2 @4096")])):
+            with self.subTest(options=options), TemporaryDirectory() as directory:
+                source = Path(directory) / "input"
+                output = Path(directory) / "output"
+                source.write_bytes(bytes.fromhex(op["bytes"]))
+                argv = ["metame", "-i", str(source), "-o", str(output), "--force", *options]
+
+                analyzer = Mock()
+                analyzer.cmd.side_effect = {
+                    "ij": info, "aaa": "",
+                    "aflj": json.dumps([{"name": "main", "type": "fcn"}]),
+                    "pdfj @main": json.dumps({"ops": [op]}),
+                }.__getitem__
+                writer = Mock()
+                writer.cmd.side_effect = {"ij": info, "wx 29d2 @4096": "", "p8 2 @4096": "29d2"}.__getitem__
+
+                with patch("sys.argv", argv), redirect_stdout(StringIO()), patch(
+                    "metame.r2parser.r2pipe.open", side_effect=[analyzer, writer]
+                ):
+                    main()
+
+                self.assertEqual(writer.cmd.call_args_list, [call("ij"), *writes])
+
+    def test_cli_seed_repeats_replacement_choices(self):
+        info = json.dumps({"bin": {"arch": "x86", "bits": 32}})
+        ops = [{"addr": addr, "type": "nop", "opcode": "nop", "bytes": "90"} for addr in range(18)]
+
+        def patches_for(seed):
+            analyzer = Mock()
+            analyzer.cmd.side_effect = {
+                "ij": info, "aaa": "",
+                "aflj": json.dumps([{"name": "main", "type": "fcn"}]),
+                "pdfj @main": json.dumps({"ops": ops}),
+            }.__getitem__
+            writer = Mock()
+            writer.cmd.return_value = info
+            argv = ["metame", "-i", str(source), "-o", str(output), "--force", "--seed", str(seed)]
+            with patch("sys.argv", argv), redirect_stdout(StringIO()), patch(
+                "metame.r2parser.r2pipe.open", side_effect=[analyzer, writer]
+            ), patch("metame.r2parser.R2Parser.patch_binary") as write:
+                main()
+            return write.call_args.args[0]
+
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "input"
+            output = Path(directory) / "output"
+            source.write_bytes(b"\x90" * len(ops))
+            first = patches_for(0)
+            self.assertTrue(first)
+            self.assertEqual(first, patches_for(0))
+            self.assertNotEqual(first, patches_for(-1))
+
     def test_cli_discards_a_partially_patched_file(self):
         for existing_output in (False, True):
             with self.subTest(existing_output=existing_output), TemporaryDirectory() as directory:

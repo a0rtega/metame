@@ -24,6 +24,7 @@ file parsing and code analysis.
 ## Mutation examples
 
 These radare2 excerpts show changes in two test binaries built from [tests/hello_world.c](tests/hello_world.c).
+Use `--risky` for the stack-based `MOV` and the `XOR` to `SUB` replacements shown here.
 
 ### Register assignment in `hello_world_x86`
 
@@ -107,6 +108,8 @@ Run `r2pm -r metame -h` to check the installation.
 ```
 metame -i original.exe -o mutation.exe -d
 ```
+
+Use `--seed INTEGER` to repeat the replacement choices for the same input and options.
 
 Use `metame -h` for help.
 

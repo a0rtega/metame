@@ -13,13 +13,21 @@ def main():
     parser.add_argument("-o", "--output", help="output file")
     parser.add_argument("-d", "--debug", action="store_true", help="print debug information")
     parser.add_argument("-f", "--force", action="store_true", help="force instruction replacement when possible (decreases metamorphism entropy!)")
+    parser.add_argument(
+        "--risky",
+        action="store_true",
+        help="Enable risky replacements (stack writes for MOV and auxiliary carry flag differences for XOR/SUB).",
+    )
+    parser.add_argument("--seed", type=int, metavar="INTEGER", help="Set the random seed for repeatable replacements.")
     args = parser.parse_args()
 
     if not args.input or not args.output:
         parser.print_help()
         sys.exit(1)
 
-    r = r2parser.R2Parser(args.input, True, debug=args.debug, force_replace=args.force)
+    r = r2parser.R2Parser(
+        args.input, True, debug=args.debug, force_replace=args.force, risky=args.risky, seed=args.seed,
+    )
     patches = r.iterate_fcn()
     r.close()
 

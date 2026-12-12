@@ -26,9 +26,11 @@ class PatchWriteError(RuntimeError):
 
 
 class R2Parser:
-    def __init__(self, filename, anal, debug=False, force_replace=False, write=False):
+    def __init__(self, filename, anal, debug=False, force_replace=False, write=False, *, risky=False, seed=None):
         self.debug = debug
         self.force = force_replace
+        self.risky = risky
+        self.seed = seed
         flags = []
         if write:
             flags.append("-w")
@@ -48,7 +50,7 @@ class R2Parser:
 
     def iterate_fcn(self):
         if self.arch == "x86":
-            arch = x86handler.X86Handler(self.bits, self.debug, self.force)
+            arch = x86handler.X86Handler(self.bits, self.debug, self.force, risky=self.risky, seed=self.seed)
         replacements = []
         print("[INFO] Loading functions information")
         fcns = json.loads(self.r2.cmd("aflj"))
