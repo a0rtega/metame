@@ -6,8 +6,6 @@ From Wikipedia:
 
 > Metamorphic code is code that when run outputs a logically equivalent
 > version of its own code under some interpretation.
-> This is used by computer viruses to avoid the pattern recognition of
-> anti-virus software.
 
 The metame implementation works this way.
 
