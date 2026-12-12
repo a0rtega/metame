@@ -37,7 +37,7 @@ class X86Handler:
         self.init_mutations()
 
     def init_mutations(self):
-        self.mutables = frozenset(("nop", "acmp", "or", "xor", "sub", "mov", "lea"))
+        self.mutables = frozenset(("nop", "acmp", "cmp", "or", "xor", "sub", "mov", "lea"))
         register32 = r"e(?:[a-d]x|[sd]i|[bs]p)"
         if self.bits == 32:
             register = register32
@@ -130,6 +130,11 @@ class X86Handler:
         self.X86_SUBS.append((
             ((xchg_pair,), "xchg {a}, {b}", True),
             ((), "xchg {b}, {a}", False),
+        ))
+
+        self.X86_SUBS.append((
+            ((re.compile(r"^cmp edx, edx$"),), "cmp edx, edx", True),
+            ((re.compile(r"^cmp ecx, ecx$"),), "cmp ecx, ecx", True),
         ))
 
     def assemble_code(self, codestr):

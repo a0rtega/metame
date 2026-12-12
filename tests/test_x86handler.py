@@ -136,6 +136,29 @@ class X86HandlerTest(unittest.TestCase):
                     op = self.operation(handler, 0x1000, opcode)
                     self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
 
+    def test_cmp_edx_edx_and_cmp_ecx_ecx_are_mutable(self):
+        for bits in (32, 64):
+            handler = X86Handler(bits, force_replace=True)
+            for opcode, encoding, replacement in (
+                ("cmp edx, edx", "39d2", "39c9"),
+                ("cmp ecx, ecx", "39c9", "39d2"),
+            ):
+                with self.subTest(bits=bits, opcode=opcode):
+                    op = self.operation(handler, 0x1000, opcode)
+                    self.assertEqual(op["bytes"], encoding)
+                    self.assertEqual(
+                        handler.replace_fcn_opcodes({"ops": [op]}),
+                        [{"offset": 0x1000, "newbytes": replacement}],
+                    )
+
+    def test_cmp_with_different_operands_is_not_mutable(self):
+        for bits in (32, 64):
+            handler = X86Handler(bits, force_replace=True)
+            for opcode in ("cmp edx, ecx", "cmp ecx, edx", "cmp edx, 0", "cmp edx, [esi]"):
+                with self.subTest(bits=bits, opcode=opcode):
+                    op = self.operation(handler, 0x1000, opcode)
+                    self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
     def test_nop_match_starts_after_a_gap(self):
         with patch("metame.x86handler.random.choice", side_effect=lambda options: options[0]):
             handler = X86Handler(64, force_replace=True)
