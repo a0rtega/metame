@@ -1,4 +1,6 @@
 
+import sys
+
 import metame.x86handler as x86handler
 import metame.constants as constants
 
@@ -26,15 +28,18 @@ class PatchWriteError(RuntimeError):
 
 
 class R2Parser:
-    def __init__(self, filename, anal, debug=False, force_replace=False, write=False, *, risky=False, seed=None):
-        self.debug = debug
+    def __init__(
+        self, filename, anal, debug=False, force_replace=False, write=False, *, risky=False, seed=None, quiet=False,
+    ):
+        self.debug = debug and not quiet
         self.force = force_replace
         self.risky = risky
         self.seed = seed
-        flags = []
+        self.quiet = quiet
+        flags = ["-2"] if quiet else []
         if write:
             flags.append("-w")
-        print("[INFO] Opening file with r2")
+        self._info("Opening file with r2")
         self.r2 = r2pipe.open(filename, flags)
         info = json.loads(self.r2.cmd("ij").replace("\\", "\\\\"))
         if "bin" not in info.keys():
@@ -45,28 +50,32 @@ class R2Parser:
         self.arch = info["bin"]["arch"]
         self.bits = info["bin"]["bits"]
         if anal:
-            print("[INFO] Analyzing functions with r2")
+            self._info("Analyzing functions with r2")
             self.r2.cmd("aaa")
+
+    def _info(self, message):
+        if not self.quiet:
+            print(f"[INFO] {message}")
 
     def iterate_fcn(self):
         if self.arch == "x86":
             arch = x86handler.X86Handler(self.bits, self.debug, self.force, risky=self.risky, seed=self.seed)
         replacements = []
-        print("[INFO] Loading functions information")
+        self._info("Loading functions information")
         fcns = json.loads(self.r2.cmd("aflj"))
-        print("[INFO] Replacing instructions")
+        self._info("Replacing instructions")
         for f in fcns:
             if f["type"] == "fcn":
                 try:
                     fcn_ctx = json.loads(self.r2.cmd("pdfj @%s" % f["name"]))
                 except:
-                    print("[ERROR] Error disassembling function %s" % f["name"])
+                    print("[ERROR] Error disassembling function %s" % f["name"], file=sys.stderr)
                 replacements += arch.replace_fcn_opcodes(fcn_ctx)
         return _non_overlapping_patches(replacements)
 
     def patch_binary(self, patches):
         patches = _non_overlapping_patches(patches)
-        print("[INFO] Patching binary")
+        self._info("Patching binary")
         for confirmed, patch in enumerate(patches):
             offset = patch["offset"]
             new_bytes = patch["newbytes"]
@@ -77,7 +86,7 @@ class R2Parser:
                     f"Cannot verify the patch at {offset:#x}. "
                     f"The writer confirmed {confirmed} of {len(patches)} patches."
                 )
-        print(f"[INFO] Done, number of instructions changed: {len(patches)}")
+        self._info(f"Done, number of instructions changed: {len(patches)}")
 
     def close(self):
         self.r2.quit()

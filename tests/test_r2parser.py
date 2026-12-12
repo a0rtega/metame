@@ -81,7 +81,8 @@ class R2ParserTest(unittest.TestCase):
     def test_cli_enables_risky_replacements_on_request(self):
         info = json.dumps({"bin": {"arch": "x86", "bits": 64}})
         op = {"addr": 0x1000, "type": "xor", "opcode": "xor edx, edx", "bytes": "31d2"}
-        for options, writes in (([], []), (["--risky"], [call("wx 29d2 @4096"), call("p8 2 @4096")])):
+        risky_writes = [call("wx 29d2 @4096"), call("p8 2 @4096")]
+        for options, writes in (([], []), (["--risky"], risky_writes), (["-r"], risky_writes)):
             with self.subTest(options=options), TemporaryDirectory() as directory:
                 source = Path(directory) / "input"
                 output = Path(directory) / "output"
@@ -108,7 +109,7 @@ class R2ParserTest(unittest.TestCase):
         info = json.dumps({"bin": {"arch": "x86", "bits": 32}})
         ops = [{"addr": addr, "type": "nop", "opcode": "nop", "bytes": "90"} for addr in range(18)]
 
-        def patches_for(seed):
+        def patches_for(seed, option="--seed"):
             analyzer = Mock()
             analyzer.cmd.side_effect = {
                 "ij": info, "aaa": "",
@@ -117,7 +118,7 @@ class R2ParserTest(unittest.TestCase):
             }.__getitem__
             writer = Mock()
             writer.cmd.return_value = info
-            argv = ["metame", "-i", str(source), "-o", str(output), "--force", "--seed", str(seed)]
+            argv = ["metame", "-i", str(source), "-o", str(output), "--force", option, str(seed)]
             with patch("sys.argv", argv), redirect_stdout(StringIO()), patch(
                 "metame.r2parser.r2pipe.open", side_effect=[analyzer, writer]
             ), patch("metame.r2parser.R2Parser.patch_binary") as write:
@@ -131,7 +132,37 @@ class R2ParserTest(unittest.TestCase):
             first = patches_for(0)
             self.assertTrue(first)
             self.assertEqual(first, patches_for(0))
+            self.assertEqual(first, patches_for(0, "-s"))
             self.assertNotEqual(first, patches_for(-1))
+
+    def test_cli_quiet_suppresses_messages_and_still_writes_patches(self):
+        info = json.dumps({"bin": {"arch": "x86", "bits": 64}})
+        op = {"addr": 0x1000, "type": "cmp", "opcode": "cmp edx, edx", "bytes": "39d2"}
+        analyzer = Mock()
+        analyzer.cmd.side_effect = {
+            "ij": info, "aaa": "",
+            "aflj": json.dumps([{"name": "main", "type": "fcn"}]),
+            "pdfj @main": json.dumps({"ops": [op]}),
+        }.__getitem__
+        writer = Mock()
+        writer.cmd.side_effect = {"ij": info, "wx 39c9 @4096": "", "p8 2 @4096": "39c9"}.__getitem__
+
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "input"
+            output = Path(directory) / "output"
+            source.write_bytes(bytes.fromhex(op["bytes"]))
+            argv = ["metame", "-i", str(source), "-o", str(output), "--force", "--debug", "-q"]
+            stdout = StringIO()
+            with patch("sys.argv", argv), redirect_stdout(stdout), patch(
+                "metame.r2parser.r2pipe.open", side_effect=[analyzer, writer]
+            ) as open_pipe:
+                main()
+
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertEqual(open_pipe.call_args_list[0], call(str(source), ["-2"]))
+            self.assertEqual(open_pipe.call_args_list[1].args[1], ["-2", "-w"])
+            self.assertEqual(writer.cmd.call_args_list, [call("ij"), call("wx 39c9 @4096"), call("p8 2 @4096")])
+            self.assertTrue(output.is_file())
 
     def test_cli_discards_a_partially_patched_file(self):
         for existing_output in (False, True):
@@ -144,7 +175,7 @@ class R2ParserTest(unittest.TestCase):
 
                 analyzer = Mock()
                 writer = Mock()
-                argv = ["metame", "-i", str(source), "-o", str(output)]
+                argv = ["metame", "-i", str(source), "-o", str(output), "--quiet"]
                 stderr = StringIO()
                 with patch("sys.argv", argv), redirect_stderr(stderr), patch(
                     "metame.r2parser.R2Parser", side_effect=[analyzer, writer]
