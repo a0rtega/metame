@@ -1,7 +1,7 @@
-"""Build both binaries with the commands in hello_world.c.
+"""Install GCC and the static C libraries for x86 and x64.
 
-Run the test from the project directory with this command.
-    .venv/bin/python -m unittest discover -s tests -v
+Run this command from the project directory.
+    .venv/bin/python -m unittest discover -s tests -p test_hello_world.py -v
 """
 
 import re
@@ -14,19 +14,27 @@ from pathlib import Path
 
 class HelloWorldTest(unittest.TestCase):
     def test_x86(self):
-        self.check_binary("hello_world_x86")
+        self.check_binary("hello_world_x86", 32)
 
     def test_x64(self):
-        self.check_binary("hello_world_x64")
+        self.check_binary("hello_world_x64", 64)
 
-    def check_binary(self, name):
-        original = Path(__file__).resolve().with_name(name)
-        self.assertTrue(original.is_file(), f"Build {name} with the command in hello_world.c.")
+    def check_binary(self, name, bits):
+        source = Path(__file__).with_name("hello_world.c")
         metame = Path(sysconfig.get_path("scripts")) / "metame"
         self.assertTrue(metame.is_file(), "Install metame in the test environment.")
 
         with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / name
+            original = Path(directory) / name
+            build = subprocess.run(
+                ["gcc", f"-m{bits}", "-static", "-o", original, source],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(build.returncode, 0, build.stderr)
+
+            output = Path(directory) / f"{name}_mutated"
             mutation = subprocess.run(
                 [metame, "-i", original, "-o", output, "-d"],
                 capture_output=True,
