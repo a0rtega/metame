@@ -7,9 +7,10 @@ from metame.x86handler import X86Handler
 
 class X86HandlerTest(unittest.TestCase):
     def operation(self, handler, address, opcode):
+        mnemonic = opcode.split()[0]
         return {
             "addr": address,
-            "type": "acmp" if opcode.startswith("test ") else opcode.split()[0],
+            "type": {"test": "acmp", "xchg": "mov"}.get(mnemonic, mnemonic),
             "opcode": opcode,
             "bytes": handler.assemble_code(opcode),
         }
@@ -105,6 +106,32 @@ class X86HandlerTest(unittest.TestCase):
         for bits in (32, 64):
             handler = X86Handler(bits, force_replace=True)
             for opcode in ("test dx, si", "test edx, 1", "test dword ptr [esi], edx"):
+                with self.subTest(bits=bits, opcode=opcode):
+                    op = self.operation(handler, 0x1000, opcode)
+                    self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
+    def test_swap_of_distinct_32_bit_xchg_registers(self):
+        for bits in (32, 64):
+            handler = X86Handler(bits, force_replace=True)
+            for opcode, encoding, replacement in (
+                ("xchg edx, esi", "87f2", "87d6"),
+                ("xchg esi, edx", "87d6", "87f2"),
+            ):
+                with self.subTest(bits=bits, opcode=opcode):
+                    op = self.operation(handler, 0x1000, opcode)
+                    self.assertEqual(op["bytes"], encoding)
+                    self.assertEqual(
+                        handler.replace_fcn_opcodes({"ops": [op]}),
+                        [{"offset": 0x1000, "newbytes": replacement}],
+                    )
+
+    def test_swap_of_xchg_operands_excludes_other_forms(self):
+        for bits in (32, 64):
+            handler = X86Handler(bits, force_replace=True)
+            opcodes = ("xchg eax, edx", "xchg edx, eax", "xchg edx, edx", "xchg dword ptr [esi], edx")
+            if bits == 64:
+                opcodes += ("xchg esi, r8d",)
+            for opcode in opcodes:
                 with self.subTest(bits=bits, opcode=opcode):
                     op = self.operation(handler, 0x1000, opcode)
                     self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])

@@ -124,6 +124,14 @@ class X86Handler:
             ((), "test {b}, {a}", False),
         ))
 
+        # Use the two-byte XCHG encoding for legacy registers other than EAX.
+        xchg_register = r"e(?:[b-d]x|[sd]i|[bs]p)"
+        xchg_pair = re.compile(rf"^xchg (?P<a>{xchg_register}), (?P<b>(?!(?P=a)\b){xchg_register})$")
+        self.X86_SUBS.append((
+            ((xchg_pair,), "xchg {a}, {b}", True),
+            ((), "xchg {b}, {a}", False),
+        ))
+
     def assemble_code(self, codestr):
         encoding, count = self.ks.asm(codestr)
         return "".join(["%02x" % i for i in encoding])
