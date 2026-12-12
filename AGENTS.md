@@ -19,9 +19,46 @@ For the full rules and dictionary, see the [ASD-STE100 specification][ste].
 
 ## Publishing
 
-Set the release version in `pyproject.toml`. Start from a clean checkout so
-`dist/` contains only the release you intend to upload. With the virtual
-environment active, build and check the source distribution and wheel.
+GitHub Actions starts the [Release workflow][release] when you push a tag in
+the form `vX.Y.Z`. The workflow checks the tag against the version in
+`pyproject.toml`. It builds and checks the source distribution and wheel.
+It attaches both files to the GitHub release. Then it uploads the same files
+to PyPI with Trusted Publishing.
+
+1. Set the release version in `pyproject.toml`.
+2. Commit the version change. Make sure that the release commit includes the
+   workflow file.
+3. Create an annotated tag on the release commit.
+4. Push the release commit and tag to GitHub.
+
+These commands use `0.4.2` as the release version and `master` as the branch.
+
+```sh
+git tag -a v0.4.2 -m "Release 0.4.2"
+git push --atomic origin master v0.4.2
+```
+
+Check that the Release workflow succeeds. Make sure that the GitHub release
+has both files. Make sure that [PyPI][pypi] shows the release version.
+
+If a publication job fails, check its log. Correct the cause of the failure.
+Select **Re-run failed jobs** to use the files from the completed build.
+
+### PyPI Trusted Publisher
+
+The Trusted Publisher for `metame` uses these settings.
+
+| Field | Value |
+| --- | --- |
+| Owner | `a0rtega` |
+| Repository | `metame` |
+| Workflow filename | `release.yml` |
+| Environment | `pypi` |
+
+### Local package checks
+
+Use a clean checkout with an empty `dist/` directory. Activate the virtual
+environment. Build and check the source distribution and wheel.
 
 ```sh
 python -m pip install build twine
@@ -29,8 +66,6 @@ python -m build
 python -m twine check --strict dist/*
 ```
 
-Upload the checked artifacts to PyPI with `python -m twine upload dist/*`.
-See the [Python Packaging User Guide][2] for the release workflow.
-
 [ste]: https://www.asd-ste100.org/assets/files/ASD-STE100_ISSUE9.pdf
-[2]: https://packaging.python.org/en/latest/guides/section-build-and-publish/
+[release]: .github/workflows/release.yml
+[pypi]: https://pypi.org/project/metame/
