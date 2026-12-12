@@ -2,7 +2,7 @@
 
 metame is a simple metamorphic code engine for arbitrary executables.
 
-From Wikipedia:
+From [Wikipedia](https://en.wikipedia.org/wiki/Metamorphic_code):
 
 > Metamorphic code is code that when run outputs a logically equivalent
 > version of its own code under some interpretation.
