@@ -14,12 +14,32 @@ class X86HandlerTest(unittest.TestCase):
             "bytes": handler.assemble_code(opcode),
         }
 
-    def test_register_moves_do_not_use_the_stack(self):
-        for bits, opcode in ((32, "mov edx, esi"), (64, "mov rdx, rsi")):
-            with self.subTest(bits=bits):
-                handler = X86Handler(bits, force_replace=True)
-                op = self.operation(handler, 0x1000, opcode)
-                self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+    def test_register_moves_and_base_only_lea_are_mutable(self):
+        for bits, dst, src in ((32, "edx", "esi"), (64, "rdx", "rsi"), (64, "r12", "r15")):
+            handler = X86Handler(bits, force_replace=True)
+            mov = f"mov {dst}, {src}"
+            lea = f"lea {dst}, [{src}]"
+            for opcode, replacement in ((mov, lea), (lea, mov)):
+                with self.subTest(bits=bits, opcode=opcode):
+                    op = self.operation(handler, 0x1000, opcode)
+                    expected = handler.assemble_code(replacement)
+                    self.assertEqual(len(expected), len(op["bytes"]))
+                    self.assertEqual(
+                        handler.replace_fcn_opcodes({"ops": [op]}),
+                        [{"offset": 0x1000, "newbytes": expected}],
+                    )
+
+    def test_mov_and_lea_exclude_other_operand_forms(self):
+        for bits, opcodes in (
+            (32, ("mov edx, esp", "mov edx, ebp", "lea edx, [esi + 4]", "mov edx, [esi]")),
+            (64, ("mov rdx, rsp", "mov rdx, rbp", "mov rdx, r12", "mov rdx, r13",
+                  "lea rdx, [rsi + rdi]", "mov edx, esi", "lea edx, [rsi]")),
+        ):
+            handler = X86Handler(bits, force_replace=True)
+            for opcode in opcodes:
+                with self.subTest(bits=bits, opcode=opcode):
+                    op = self.operation(handler, 0x1000, opcode)
+                    self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
 
     def test_nop_patch_preserves_each_entry_byte(self):
         for bits in (32, 64):

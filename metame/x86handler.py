@@ -37,8 +37,10 @@ class X86Handler:
         self.init_mutations()
 
     def init_mutations(self):
+        self.mutables = frozenset(("nop", "acmp", "or", "xor", "sub", "mov", "lea"))
         if self.bits == 32:
-            self.mutables = frozenset(["nop","acmp","or","xor","sub","mov"])
+            register = r"e(?:[a-d]x|[sd]i|[bs]p)"
+            lea_base = r"e(?:[a-d]x|[sd]i)"
             # Immediate MOV replacements use the stack. ESP must keep its value during the replacement.
             mov_imm_reg = r"e(?:[a-d]x|[sd]i|bp)"
             self.X86_SUBS = [
@@ -80,8 +82,8 @@ class X86Handler:
                 ),
             ]
         else:
-            self.mutables = frozenset(["nop","acmp","or","xor","sub"])
-            reg64 = r"r(?:[a-d]x|[sd]i|[bs]p|[89]|1[0-5])"
+            register = r"r(?:[a-d]x|[sd]i|[bs]p|[89]|1[0-5])"
+            lea_base = r"r(?:[a-d]x|[sd]i|[89]|1[0145])"
             self.X86_SUBS = [
                 (
                     ((re.compile(r"^nop$"),re.compile(r"^nop$"),re.compile(r"^nop$")), "nop; nop; nop", True),
@@ -98,14 +100,21 @@ class X86Handler:
                 # OR writes to the destination register.
                 # In 64-bit mode, a 32-bit write clears the upper 32 bits.
                 (
-                    ((re.compile(rf"^test (?P<a>{reg64}), (?P<b>(?P=a))$"),), "test {a}, {b}", True),
-                    ((re.compile(rf"^or (?P<a>{reg64}), (?P<b>(?P=a))$"),), "or {a}, {b}", True),
+                    ((re.compile(rf"^test (?P<a>{register}), (?P<b>(?P=a))$"),), "test {a}, {b}", True),
+                    ((re.compile(rf"^or (?P<a>{register}), (?P<b>(?P=a))$"),), "or {a}, {b}", True),
                 ),
                 (
                     ((re.compile(r"^xor (?P<a>r..), (?P<b>(?P=a))$"),), "xor {a}, {b}", True),
                     ((re.compile(r"^sub (?P<a>r..), (?P<b>(?P=a))$"),), "sub {a}, {b}", True),
                 ),
             ]
+
+        # Use base registers that require no SIB byte or displacement.
+        source = rf"(?P<b>(?!(?P=a)\b){lea_base})"
+        self.X86_SUBS.append((
+            ((re.compile(rf"^mov (?P<a>{register}), {source}$"),), "mov {a}, {b}", True),
+            ((re.compile(rf"^lea (?P<a>{register}), \[{source}\]$"),), "lea {a}, [{b}]", True),
+        ))
 
     def assemble_code(self, codestr):
         encoding, count = self.ks.asm(codestr)
