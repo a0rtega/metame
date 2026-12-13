@@ -50,9 +50,10 @@ class X86Handler:
         """
         self.mutables = frozenset(("nop", "acmp", "cmp", "or", "mov", "lea"))
         register32 = r"e(?:[a-d]x|[sd]i|[bs]p)"
+        legacy_lea_base = r"[a-d]x|[sd]i"
         if self.bits == 32:
             register = register32
-            lea_base = r"e(?:[a-d]x|[sd]i)"
+            lea_base = rf"e(?:{legacy_lea_base})"
             self.X86_SUBS = [
                 # Replace a 32-bit MOV to the same register with a two-byte NOP.
                 (
@@ -78,7 +79,8 @@ class X86Handler:
         else:
             register32 = rf"(?:{register32}|r(?:[89]|1[0-5])d)"
             register = r"r(?:[a-d]x|[sd]i|[bs]p|[89]|1[0-5])"
-            lea_base = r"r(?:[a-d]x|[sd]i|[89]|1[0145])"
+            extended_lea_base = r"[89]|1[0145]"
+            lea_base = rf"r(?:{legacy_lea_base}|{extended_lea_base})"
             self.X86_SUBS = [
                 # Replace three consecutive NOPs with a two-byte NOP and a one-byte NOP.
                 (
@@ -97,6 +99,22 @@ class X86Handler:
                     ((re.compile(rf"^or (?P<a>{register}), (?P<b>(?P=a))$"),), "or {a}, {b}", True),
                 ),
             ]
+
+            # Use a 64-bit LEA base and a 32-bit destination to copy the low 32 bits.
+            destination = rf"(?P<a>{register32})"
+            for base, prefix, suffix in (
+                (legacy_lea_base, "e", ""),
+                (extended_lea_base, "r", "d"),
+            ):
+                source_stem = rf"(?P<b>{base})"
+                mov_source = rf"(?!(?P=a)\b){prefix}{source_stem}{suffix}"
+                lea_self_copy = rf"{prefix}({base}){suffix}, \[r\1\]$"
+                mov = re.compile(rf"^mov {destination}, {mov_source}$")
+                lea = re.compile(rf"^lea (?!{lea_self_copy}){destination}, \[r{source_stem}\]$")
+                self.X86_SUBS.append((
+                    ((mov,), f"mov {{a}}, {prefix}{{b}}{suffix}", True),
+                    ((lea,), "lea {a}, [r{b}]", True),
+                ))
 
         # Use base registers that require no SIB byte or displacement.
         source = rf"(?P<b>(?!(?P=a)\b){lea_base})"

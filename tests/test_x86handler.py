@@ -16,10 +16,18 @@ class X86HandlerTest(unittest.TestCase):
         }
 
     def test_register_moves_and_base_only_lea_are_mutable(self):
-        for bits, dst, src in ((32, "edx", "esi"), (64, "rdx", "rsi"), (64, "r12", "r15")):
+        for bits, dst, src, base in (
+            (32, "edx", "esi", "esi"),
+            (64, "rdx", "rsi", "rsi"),
+            (64, "r12", "r15", "r15"),
+            (64, "edx", "esi", "rsi"),
+            (64, "r8d", "esi", "rsi"),
+            (64, "edx", "r9d", "r9"),
+            (64, "r12d", "r15d", "r15"),
+        ):
             handler = X86Handler(bits, force_replace=True)
             mov = f"mov {dst}, {src}"
-            lea = f"lea {dst}, [{src}]"
+            lea = f"lea {dst}, [{base}]"
             for opcode, replacement in ((mov, lea), (lea, mov)):
                 with self.subTest(bits=bits, opcode=opcode):
                     op = self.operation(handler, 0x1000, opcode)
@@ -34,7 +42,9 @@ class X86HandlerTest(unittest.TestCase):
         for bits, opcodes in (
             (32, ("mov edx, esp", "mov edx, ebp", "lea edx, [esi + 4]", "mov edx, [esi]")),
             (64, ("mov rdx, rsp", "mov rdx, rbp", "mov rdx, r12", "mov rdx, r13",
-                  "lea rdx, [rsi + rdi]", "mov edx, esi", "lea edx, [rsi]")),
+                  "lea rdx, [rsi + rdi]", "mov edx, esp", "mov edx, r13d", "lea edx, [rbp]",
+                  "lea edx, [r12]", "lea edx, [esi]", "lea edx, [rsi + 4]",
+                  "lea edx, [rdx]", "lea r8d, [r8]")),
         ):
             handler = X86Handler(bits, force_replace=True)
             for opcode in opcodes:
