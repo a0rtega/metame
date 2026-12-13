@@ -119,11 +119,17 @@ class X86Handler:
             for mnemonic in logical_mnemonics
         ))
 
-        # Exchange ADD and SUB with a 32-bit register and an 8-bit immediate of zero.
-        self.X86_SUBS.append((
-            ((re.compile(rf"^add (?P<a>{register32}), (?:0x)?0$"),), "add {a}, 0", True),
-            ((re.compile(rf"^sub (?P<a>{register32}), (?:0x)?0$"),), "sub {a}, 0", True),
-        ))
+        # Exchange arithmetic instructions with an 8-bit immediate of zero.
+        # Use the full register for CMP so the replacement preserves all its bits.
+        if self.bits == 32:
+            zero_groups = ((register32, ("add", "sub", "cmp")),)
+        else:
+            zero_groups = ((register32, ("add", "sub")), (register, ("sub", "cmp")))
+        for zero_register, mnemonics in zero_groups:
+            self.X86_SUBS.append(tuple(
+                ((re.compile(rf"^{mnemonic} (?P<a>{zero_register}), (?:0x)?0$"),), f"{mnemonic} {{a}}, 0", True)
+                for mnemonic in mnemonics
+            ))
 
         # Use base registers that require no SIB byte or displacement.
         source = rf"(?P<b>(?!(?P=a)\b){lea_base})"

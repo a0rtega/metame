@@ -127,32 +127,38 @@ class X86HandlerTest(unittest.TestCase):
                 op = self.operation(handler, 0x1000, opcode)
                 self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
 
-    def test_add_and_sub_zero_are_mutable(self):
-        for bits, register, add_bytes, sub_bytes in (
-            (32, "edx", "83c200", "83ea00"),
-            (64, "edx", "83c200", "83ea00"),
-            (64, "r8d", "4183c000", "4183e800"),
+    def test_zero_immediate_arithmetic_uses_mode_specific_replacements(self):
+        for bits, register, encodings in (
+            (32, "edx", {"add": "83c200", "sub": "83ea00", "cmp": "83fa00"}),
+            (64, "edx", {"add": "83c200", "sub": "83ea00"}),
+            (64, "r8d", {"add": "4183c000", "sub": "4183e800"}),
+            (64, "rdx", {"sub": "4883ea00", "cmp": "4883fa00"}),
+            (64, "r8", {"sub": "4983e800", "cmp": "4983f800"}),
         ):
-            handler = X86Handler(bits, force_replace=True)
-            for mnemonic, encoding, replacement in (("add", add_bytes, sub_bytes), ("sub", sub_bytes, add_bytes)):
+            handler = X86Handler(bits, force_replace=True, seed=42)
+            for mnemonic, encoding in encodings.items():
                 for immediate in ("0", "0x0"):
                     opcode = f"{mnemonic} {register}, {immediate}"
                     with self.subTest(bits=bits, opcode=opcode):
                         op = self.operation(handler, 0x1000, opcode)
                         self.assertEqual(op["bytes"], encoding)
-                        self.assertEqual(
-                            handler.replace_fcn_opcodes({"ops": [op]}),
-                            [{"offset": 0x1000, "newbytes": replacement}],
-                        )
+                        actual = set()
+                        for _ in range(16 if bits == 32 else 1):
+                            [replacement] = handler.replace_fcn_opcodes({"ops": [op]})
+                            self.assertEqual(replacement["offset"], op["addr"])
+                            actual.add(replacement["newbytes"])
+                        self.assertEqual(actual, set(encodings.values()) - {encoding})
 
-    def test_add_and_sub_zero_exclude_other_operand_forms(self):
+    def test_zero_immediate_arithmetic_excludes_other_operand_forms(self):
         handler = X86Handler(64, force_replace=True)
-        for opcode in ("add edx, 1", "sub edx, -1", "add dword ptr [rsi], 0", "sub rdx, 0"):
+        for opcode in ("add edx, 1", "sub edx, -1", "add dword ptr [rsi], 0", "add rdx, 0",
+                       "cmp edx, 0", "cmp rdx, 1", "cmp qword ptr [rsi], 0"):
             with self.subTest(opcode=opcode):
                 op = self.operation(handler, 0x1000, opcode)
                 self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
 
-        for opcode, encoding in (("add edx, 0", "81c200000000"), ("sub eax, 0", "2d00000000")):
+        for opcode, encoding in (("add edx, 0", "81c200000000"), ("sub eax, 0", "2d00000000"),
+                                 ("cmp rdx, 0", "4881fa00000000")):
             with self.subTest(opcode=opcode, encoding=encoding):
                 op = self.operation(handler, 0x1000, opcode)
                 op["bytes"] = encoding
@@ -232,10 +238,10 @@ class X86HandlerTest(unittest.TestCase):
                         [{"offset": 0x1000, "newbytes": replacement}],
                     )
 
-    def test_cmp_with_different_operands_is_not_mutable(self):
+    def test_cmp_excludes_other_operand_forms(self):
         for bits in (32, 64):
             handler = X86Handler(bits, force_replace=True)
-            for opcode in ("cmp edx, ecx", "cmp ecx, edx", "cmp edx, 0", "cmp edx, [esi]"):
+            for opcode in ("cmp edx, ecx", "cmp ecx, edx", "cmp edx, 1", "cmp edx, [esi]"):
                 with self.subTest(bits=bits, opcode=opcode):
                     op = self.operation(handler, 0x1000, opcode)
                     self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
