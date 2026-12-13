@@ -48,7 +48,7 @@ class X86Handler:
         Each pattern matches one disassembled instruction.
         A mnemonic lets the engine use the entry as a match or a replacement.
         A mnemonic of None identifies an entry that can only replace another entry.
-        The risky option adds substitutions that can change flags or use the stack.
+        The risky option adds substitutions that can change AF or write to the stack.
         """
         self._nop_templates = []
         self.mutables = frozenset(("nop", "acmp", "cmp", "or", "and", "mov", "lea", "add", "sub", "shl"))
@@ -192,14 +192,17 @@ class X86Handler:
             self.mutables |= {"xor"}
             xor_sub_reg = r"e.." if self.bits == 32 else r"[er].."
             # Exchange XOR and SUB to set a register to zero.
-            # The two instructions can set the flags differently.
+            # XOR leaves the auxiliary carry flag (AF) undefined.
+            # SUB clears AF when both operands are the same.
             self.X86_SUBS.append((
                 ((re.compile(rf"^xor (?P<a>{xor_sub_reg}), (?P<b>(?P=a))$"),), "xor {a}, {b}", "xor"),
                 ((re.compile(rf"^sub (?P<a>{xor_sub_reg}), (?P<b>(?P=a))$"),), "sub {a}, {b}", "sub"),
             ))
 
             if self.bits == 32:
-                # Immediate MOV replacements use the stack. Exclude ESP as a destination.
+                # PUSH and PUSHFD can overwrite data below ESP or cause a memory fault.
+                # POP and POPFD restore ESP. The pushed bytes remain in memory.
+                # Exclude ESP as a destination.
                 mov_imm_reg = r"e(?:[a-d]x|[sd]i|bp)"
                 self.X86_SUBS.extend([
                     # Set the register to zero with XOR, SUB, or AND. Save and restore the flags.
