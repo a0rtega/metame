@@ -48,38 +48,43 @@ class ELFTest(unittest.TestCase):
 
         original_bytes = original.read_bytes()
         functions = self.calculator_ranges(original, len(original_bytes))
-        changed_functions = set()
-        for seed in (1, 2, 3):
-            with self.subTest(seed=seed):
-                output = self.directory / f"calculator_{seed}"
-                self.mutate_binary(original, output, "--seed", str(seed))
-                output_bytes = output.read_bytes()
-                self.check_elf_header(output_bytes, bits)
-                self.assertEqual(len(output_bytes), len(original_bytes))
-                self.assertTrue(output_bytes != original_bytes, "The binary did not change.")
-                changed_functions.update(
-                    name for name, code in functions.items() if output_bytes[code] != original_bytes[code]
-                )
-                check_calculator_cases(self, output)
-
-        self.assertTrue(changed_functions, "No variant changed a calculator function.")
+        for options, seeds in (((), (1, 2, 3)), (("--force", "--risky"), (4,))):
+            with self.subTest(options=options):
+                changed_functions = set()
+                for seed in seeds:
+                    with self.subTest(seed=seed):
+                        output = self.directory / f"calculator_{seed}"
+                        self.mutate_binary(original, output, "--seed", str(seed), *options)
+                        output_bytes = output.read_bytes()
+                        self.check_elf_header(output_bytes, bits)
+                        self.assertEqual(len(output_bytes), len(original_bytes))
+                        self.assertNotEqual(output_bytes, original_bytes, "The binary did not change.")
+                        changed_functions.update(
+                            name for name, code in functions.items() if output_bytes[code] != original_bytes[code]
+                        )
+                        check_calculator_cases(self, output)
+                self.assertTrue(changed_functions, "No variant changed a calculator function.")
 
     def check_hello_world(self, name, bits):
         original = self.directory / name
         self.build_binary("hello_world.c", original, bits)
-        output = self.directory / f"{name}_mutated"
-        log = self.mutate_binary(original, output, "-d")
-        self.assertIn("[DEBUG] Replacing instruction", log, "No debug output.")
-        changes = re.search(r"number of instructions changed: ([1-9][0-9]*)", log)
-        self.assertIsNotNone(changes, "metame reported no instruction changes.")
-        output_bytes = output.read_bytes()
-        self.check_elf_header(output_bytes, bits)
-        self.assertTrue(output_bytes != original.read_bytes(), "The binary did not change.")
-        print(f"metame reports {changes.group(1)} instruction changes in {name}.", flush=True)
+        original_bytes = original.read_bytes()
+        for suffix, options in (("mutated", ()), ("force_risky", ("--force", "--risky", "--seed", "4"))):
+            with self.subTest(options=options):
+                output = self.directory / f"{name}_{suffix}"
+                log = self.mutate_binary(original, output, "-d", *options)
+                self.assertIn("[DEBUG] Replacing instruction", log, "No debug output.")
+                changes = re.search(r"number of instructions changed: ([1-9][0-9]*)", log)
+                self.assertIsNotNone(changes, "metame reported no instruction changes.")
+                output_bytes = output.read_bytes()
+                self.check_elf_header(output_bytes, bits)
+                self.assertEqual(len(output_bytes), len(original_bytes))
+                self.assertNotEqual(output_bytes, original_bytes, "The binary did not change.")
+                print(f"metame reports {changes.group(1)} instruction changes in {output.name}.", flush=True)
 
-        result = subprocess.run([output], capture_output=True, text=True, timeout=10)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, "Hello, world!\n")
+                result = subprocess.run([output], capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, "Hello, world!\n")
 
     def build_binary(self, source_name, output, bits, *flags):
         source = Path(__file__).with_name(source_name)

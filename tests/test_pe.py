@@ -71,7 +71,9 @@ class PETest(unittest.TestCase):
     def check_hello_world(self, target):
         original = self.build_binary("hello_world", target)
         self.check_output(original)
-        self.check_output(self.mutate_binary(original, target, seed=1))
+        for seed, options in ((1, ()), (4, ("--force", "--risky"))):
+            with self.subTest(seed=seed, options=options):
+                self.check_output(self.mutate_binary(original, target, seed, *options))
 
     def check_calculator(self, target):
         original = self.build_binary("calculator", target, "-O2", "-fno-inline")
@@ -80,17 +82,18 @@ class PETest(unittest.TestCase):
 
         original_bytes = original.read_bytes()
         ranges = self.calculator_ranges(original, len(original_bytes))
-        changed_functions = set()
-        for seed in (1, 2, 3):
-            with self.subTest(seed=seed):
-                output = self.mutate_binary(original, target, seed)
-                output_bytes = output.read_bytes()
-                changed_functions.update(
-                    name for name, code in ranges.items() if output_bytes[code] != original_bytes[code]
-                )
-                check_calculator_cases(self, output, **wine)
-
-        self.assertTrue(changed_functions, "No variant changed a calculator function.")
+        for options, seeds in (((), (1, 2, 3)), (("--force", "--risky"), (4,))):
+            with self.subTest(options=options):
+                changed_functions = set()
+                for seed in seeds:
+                    with self.subTest(seed=seed):
+                        output = self.mutate_binary(original, target, seed, *options)
+                        output_bytes = output.read_bytes()
+                        changed_functions.update(
+                            name for name, code in ranges.items() if output_bytes[code] != original_bytes[code]
+                        )
+                        check_calculator_cases(self, output, **wine)
+                self.assertTrue(changed_functions, "No variant changed a calculator function.")
 
     def build_binary(self, name, target, *flags):
         compiler = f"{target}-w64-mingw32-gcc"
@@ -107,12 +110,12 @@ class PETest(unittest.TestCase):
         self.check_pe_header(original.read_bytes(), *self.formats[target])
         return original
 
-    def mutate_binary(self, original, target, seed):
+    def mutate_binary(self, original, target, seed, *options):
         metame = Path(sysconfig.get_path("scripts")) / "metame"
         self.assertTrue(metame.is_file(), "Install metame in the test environment.")
         output = original.with_name(f"{original.stem}_mutated_{seed}.exe")
         mutation = subprocess.run(
-            [metame, "-i", original, "-o", output, "--seed", str(seed)],
+            [metame, "-i", original, "-o", output, "--seed", str(seed), *options],
             capture_output=True, text=True, timeout=120,
         )
         self.assertEqual(mutation.returncode, 0, mutation.stdout + mutation.stderr[-4000:])
