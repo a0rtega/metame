@@ -125,12 +125,14 @@ class X86Handler:
             ((re.compile(rf"^lea (?P<a>{register}), \[{source}\]$"),), "lea {a}, [{b}]", True),
         ))
 
-        test_pair = re.compile(rf"^test (?P<a>{register32}), (?P<b>(?!(?P=a)\b){register32})$")
-        # Reverse the order of the two different 32-bit registers in TEST.
-        self.X86_SUBS.append((
-            ((test_pair,), "test {a}, {b}", True),
-            ((), "test {b}, {a}", False),
-        ))
+        # Reverse the order of two different registers of the same size in TEST.
+        test_registers = (register32,) if self.bits == 32 else (register32, register)
+        for test_register in test_registers:
+            test_pair = re.compile(rf"^test (?P<a>{test_register}), (?P<b>(?!(?P=a)\b){test_register})$")
+            self.X86_SUBS.append((
+                ((test_pair,), "test {a}, {b}", True),
+                ((), "test {b}, {a}", False),
+            ))
 
         # Use the two-byte XCHG encoding for legacy registers other than EAX.
         xchg_register = r"e(?:[b-d]x|[sd]i|[bs]p)"
