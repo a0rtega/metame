@@ -65,12 +65,16 @@ class R2Parser:
         fcns = json.loads(self.r2.cmd("aflj"))
         self._info("Replacing instructions")
         for f in fcns:
-            if f["type"] == "fcn":
-                try:
-                    fcn_ctx = json.loads(self.r2.cmd("pdfj @%s" % f["name"]))
-                except:
-                    print("[ERROR] Error disassembling function %s" % f["name"], file=sys.stderr)
-                replacements += arch.replace_fcn_opcodes(fcn_ctx)
+            if f["type"] != "fcn":
+                continue
+            try:
+                fcn_ctx = json.loads(self.r2.cmd(f"pdfj @ {f['offset']:#x}"))
+            except (KeyError, OSError, RuntimeError, TypeError, ValueError):
+                fcn_ctx = None
+            if not isinstance(fcn_ctx, dict) or not isinstance(fcn_ctx.get("ops"), list):
+                print(f"[ERROR] Error disassembling function {f['name']}", file=sys.stderr)
+                continue
+            replacements += arch.replace_fcn_opcodes(fcn_ctx)
         return _non_overlapping_patches(replacements)
 
     def patch_binary(self, patches):

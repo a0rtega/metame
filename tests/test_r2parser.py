@@ -22,12 +22,14 @@ class R2ParserTest(unittest.TestCase):
         functions = {
             "later": [0x1001, 0x1002],
             "earlier": [0x1000, 0x1001, 0x1002],
-            "adjacent": [0x1003, 0x1004],
+            "adjacent@12": [0x1003, 0x1004],
         }
-        responses = {"aflj": json.dumps([{"name": name, "type": "fcn"} for name in functions])}
-        for name, addresses in functions.items():
+        responses = {"aflj": json.dumps([
+            {"name": name, "type": "fcn", "offset": addresses[0]} for name, addresses in functions.items()
+        ])}
+        for addresses in functions.values():
             ops = [{"addr": address, "type": "nop", "opcode": "nop", "bytes": "90"} for address in addresses]
-            responses[f"pdfj @{name}"] = json.dumps({"ops": ops})
+            responses[f"pdfj @ {addresses[0]:#x}"] = json.dumps({"ops": ops})
         self.r2.cmd.side_effect = responses.__getitem__
 
         with redirect_stdout(StringIO()):
@@ -37,6 +39,31 @@ class R2ParserTest(unittest.TestCase):
             [(patch["offset"], len(patch["newbytes"]) // 2) for patch in patches],
             [(0x1000, 3), (0x1003, 2)],
         )
+
+    def test_patch_collection_skips_failed_disassembly(self):
+        functions = [
+            {"name": "unreadable", "type": "fcn", "offset": 0x1000},
+            {"name": "first@12", "type": "fcn", "offset": 0x2000},
+            {"name": "invalid", "type": "fcn", "offset": 0x3000},
+            {"name": "last", "type": "fcn", "offset": 0x4000},
+        ]
+        first = {"addr": 0x2000, "ops": []}
+        last = {"addr": 0x4000, "ops": []}
+        self.r2.cmd.side_effect = [json.dumps(functions), "", json.dumps(first), "{}", json.dumps(last)]
+        stderr = StringIO()
+        with redirect_stdout(StringIO()), redirect_stderr(stderr), patch(
+            "metame.r2parser.x86handler.X86Handler"
+        ) as handler:
+            replace = handler.return_value.replace_fcn_opcodes
+            replace.return_value = []
+            self.assertEqual(self.parser.iterate_fcn(), [])
+
+        self.assertEqual(self.r2.cmd.call_args_list, [
+            call("aflj"), call("pdfj @ 0x1000"), call("pdfj @ 0x2000"), call("pdfj @ 0x3000"), call("pdfj @ 0x4000"),
+        ])
+        self.assertEqual(replace.call_args_list, [call(first), call(last)])
+        self.assertIn("Error disassembling function unreadable", stderr.getvalue())
+        self.assertIn("Error disassembling function invalid", stderr.getvalue())
 
     def test_patch_application_writes_each_range_at_most_once(self):
         patches = [
@@ -92,8 +119,8 @@ class R2ParserTest(unittest.TestCase):
                 analyzer = Mock()
                 analyzer.cmd.side_effect = {
                     "ij": info, "aaa": "",
-                    "aflj": json.dumps([{"name": "main", "type": "fcn"}]),
-                    "pdfj @main": json.dumps({"ops": [op]}),
+                    "aflj": json.dumps([{"name": "main", "type": "fcn", "offset": 0x1000}]),
+                    "pdfj @ 0x1000": json.dumps({"ops": [op]}),
                 }.__getitem__
                 writer = Mock()
                 writer.cmd.side_effect = {"ij": info, "wx 29d2 @4096": "", "p8 2 @4096": "29d2"}.__getitem__
@@ -113,8 +140,8 @@ class R2ParserTest(unittest.TestCase):
             analyzer = Mock()
             analyzer.cmd.side_effect = {
                 "ij": info, "aaa": "",
-                "aflj": json.dumps([{"name": "main", "type": "fcn"}]),
-                "pdfj @main": json.dumps({"ops": ops}),
+                "aflj": json.dumps([{"name": "main", "type": "fcn", "offset": 0}]),
+                "pdfj @ 0x0": json.dumps({"ops": ops}),
             }.__getitem__
             writer = Mock()
             writer.cmd.return_value = info
@@ -141,8 +168,8 @@ class R2ParserTest(unittest.TestCase):
         analyzer = Mock()
         analyzer.cmd.side_effect = {
             "ij": info, "aaa": "",
-            "aflj": json.dumps([{"name": "main", "type": "fcn"}]),
-            "pdfj @main": json.dumps({"ops": [op]}),
+            "aflj": json.dumps([{"name": "main", "type": "fcn", "offset": 0x1000}]),
+            "pdfj @ 0x1000": json.dumps({"ops": [op]}),
         }.__getitem__
         writer = Mock()
         writer.cmd.side_effect = {"ij": info, "wx 39c9 @4096": "", "p8 2 @4096": "39c9"}.__getitem__
