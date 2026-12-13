@@ -39,24 +39,37 @@ class X86Handler:
         self.init_mutations()
 
     def init_mutations(self):
+        """Build the substitution groups for the selected x86 mode.
+
+        Each group in X86_SUBS contains alternative instruction sequences.
+        Each entry has a tuple of opcode patterns, an assembly template, and a match flag.
+        Each pattern matches one disassembled instruction.
+        A true flag lets the engine use the entry as a match or a replacement.
+        A false flag lets the engine use the entry only as a replacement.
+        The risky option adds substitutions that can change flags or use the stack.
+        """
         self.mutables = frozenset(("nop", "acmp", "cmp", "or", "mov", "lea"))
         register32 = r"e(?:[a-d]x|[sd]i|[bs]p)"
         if self.bits == 32:
             register = register32
             lea_base = r"e(?:[a-d]x|[sd]i)"
             self.X86_SUBS = [
+                # Replace a 32-bit MOV to the same register with a two-byte NOP.
                 (
                     ((re.compile(r"^mov (?P<a>e..), (?P<b>(?P=a))$"),), "mov {a}, {b}", True),
                     ((), "%s" % self.get_nops(2), False),
                 ),
+                # Replace three consecutive NOPs with a two-byte NOP and a one-byte NOP.
                 (
                     ((re.compile(r"^nop$"),re.compile(r"^nop$"),re.compile(r"^nop$")), "nop; nop; nop", True),
                     ((), "%s" % self.get_nops(3), False),
                 ),
+                # Replace two consecutive NOPs with one two-byte NOP.
                 (
                     ((re.compile(r"^nop$"),re.compile(r"^nop$")), "nop; nop", True),
                     ((), "%s" % self.get_nops(2), False),
                 ),
+                # Exchange TEST and OR when both operands are the same 32-bit register.
                 (
                     ((re.compile(r"^test (?P<a>e..), (?P<b>(?P=a))$"),), "test {a}, {b}", True),
                     ((re.compile(r"^or (?P<a>e..), (?P<b>(?P=a))$"),), "or {a}, {b}", True),
@@ -67,16 +80,18 @@ class X86Handler:
             register = r"r(?:[a-d]x|[sd]i|[bs]p|[89]|1[0-5])"
             lea_base = r"r(?:[a-d]x|[sd]i|[89]|1[0145])"
             self.X86_SUBS = [
+                # Replace three consecutive NOPs with a two-byte NOP and a one-byte NOP.
                 (
                     ((re.compile(r"^nop$"),re.compile(r"^nop$"),re.compile(r"^nop$")), "nop; nop; nop", True),
                     ((), "%s" % self.get_nops(3), False),
                 ),
+                # Replace two consecutive NOPs with one two-byte NOP.
                 (
                     ((re.compile(r"^nop$"),re.compile(r"^nop$")), "nop; nop", True),
                     ((), "%s" % self.get_nops(2), False),
                 ),
-                # OR writes to the destination register.
-                # In 64-bit mode, a 32-bit write clears the upper 32 bits.
+                # Exchange TEST and OR when both operands are the same 64-bit register.
+                # A 32-bit OR would clear the upper 32 bits of the destination register.
                 (
                     ((re.compile(rf"^test (?P<a>{register}), (?P<b>(?P=a))$"),), "test {a}, {b}", True),
                     ((re.compile(rf"^or (?P<a>{register}), (?P<b>(?P=a))$"),), "or {a}, {b}", True),
@@ -85,12 +100,15 @@ class X86Handler:
 
         # Use base registers that require no SIB byte or displacement.
         source = rf"(?P<b>(?!(?P=a)\b){lea_base})"
+        # Exchange MOV and LEA for a copy between different registers.
+        # The LEA address uses only the source register as its base.
         self.X86_SUBS.append((
             ((re.compile(rf"^mov (?P<a>{register}), {source}$"),), "mov {a}, {b}", True),
             ((re.compile(rf"^lea (?P<a>{register}), \[{source}\]$"),), "lea {a}, [{b}]", True),
         ))
 
         test_pair = re.compile(rf"^test (?P<a>{register32}), (?P<b>(?!(?P=a)\b){register32})$")
+        # Reverse the order of the two different 32-bit registers in TEST.
         self.X86_SUBS.append((
             ((test_pair,), "test {a}, {b}", True),
             ((), "test {b}, {a}", False),
@@ -99,11 +117,14 @@ class X86Handler:
         # Use the two-byte XCHG encoding for legacy registers other than EAX.
         xchg_register = r"e(?:[b-d]x|[sd]i|[bs]p)"
         xchg_pair = re.compile(rf"^xchg (?P<a>{xchg_register}), (?P<b>(?!(?P=a)\b){xchg_register})$")
+        # Reverse the order of the two different registers in XCHG.
         self.X86_SUBS.append((
             ((xchg_pair,), "xchg {a}, {b}", True),
             ((), "xchg {b}, {a}", False),
         ))
 
+        # Exchange `cmp edx, edx` and `cmp ecx, ecx`.
+        # Both instructions set the flags to the same values.
         self.X86_SUBS.append((
             ((re.compile(r"^cmp edx, edx$"),), "cmp edx, edx", True),
             ((re.compile(r"^cmp ecx, ecx$"),), "cmp ecx, ecx", True),
@@ -112,25 +133,30 @@ class X86Handler:
         if self.risky:
             self.mutables |= {"xor", "sub"}
             xor_sub_reg = r"e.." if self.bits == 32 else r"[er].."
+            # Exchange XOR and SUB to set a register to zero.
+            # The two instructions can set the flags differently.
             self.X86_SUBS.append((
                 ((re.compile(rf"^xor (?P<a>{xor_sub_reg}), (?P<b>(?P=a))$"),), "xor {a}, {b}", True),
                 ((re.compile(rf"^sub (?P<a>{xor_sub_reg}), (?P<b>(?P=a))$"),), "sub {a}, {b}", True),
             ))
 
             if self.bits == 32:
-                # Immediate MOV replacements use the stack. ESP must keep its value during the replacement.
+                # Immediate MOV replacements use the stack. Exclude ESP as a destination.
                 mov_imm_reg = r"e(?:[a-d]x|[sd]i|bp)"
                 self.X86_SUBS.extend([
+                    # Set the register to zero with XOR, SUB, or AND. Save and restore the flags.
                     (
                         ((re.compile(rf"^mov (?P<a>{mov_imm_reg}), (?P<b>0?x?0)$"),), "mov {a}, {b}", True),
                         ((), "pushfd; xor {a}, {a}; popfd; %s" % self.get_nops(1), False),
                         ((), "pushfd; sub {a}, {a}; popfd; %s" % self.get_nops(1), False),
                         ((), "pushfd; and {a}, 0; popfd", False),
                     ),
+                    # Set the register to one with XOR and INC. Save and restore the flags.
                     (
                         ((re.compile(rf"^mov (?P<a>{mov_imm_reg}), (?P<b>0?x?1)$"),), "mov {a}, {b}", True),
                         ((), "pushfd; xor {a}, {a}; inc {a}; popfd", False),
                     ),
+                    # Load a small immediate with PUSH and POP. Fill the remaining bytes with NOPs.
                     (
                         ((re.compile(rf"^mov (?P<a>{mov_imm_reg}), (?P<b>0?x?([0-7][0-9A-Fa-f]|[0-9A-Fa-f]))$"),), "mov {a}, {b}", True),
                         ((), "push {b}; pop {a}; %s" % self.get_nops(2), False),
@@ -144,6 +170,13 @@ class X86Handler:
         return "".join(["%02x" % i for i in encoding])
 
     def replace_fcn_opcodes(self, fcn_ctx):
+        """Return patches for the instructions in fcn_ctx["ops"].
+
+        The operation type from radare2 must be in self.mutables to start a match.
+        The engine searches X86_SUBS in list order at each possible start.
+        A match requires consecutive instructions at adjacent addresses.
+        Each patch contains a start address and replacement bytes in hexadecimal.
+        """
         replacements = []
         ops = fcn_ctx["ops"]
         count = -1
@@ -152,11 +185,8 @@ class X86Handler:
             op = ops[count]
             if op.get("type") not in self.mutables:
                 continue
-            # Iternate possible substitutions
             for x86_sub in self.X86_SUBS:
-                # Iterate equivalences in substitution
                 for x86_find in x86_sub:
-                    # Use this equivalence as match, or only as replacement?
                     if not x86_find[2]:
                         continue
                     patterns = x86_find[0]
@@ -182,17 +212,16 @@ class X86Handler:
                         next_address = op_address + len(opcode_bytes) // 2
                         matches.append(match)
                     else:
-                        # Previous iteration was completed, so all needed matches matched
-                        # Choose a random substitution
+                        # After a complete match, select an entry at random from the same group.
                         sub = self.random.choice(x86_sub)
-                        # If forced, force finding a different substitution
+                        # In force mode, select again until the entry differs from the match.
                         while self.force and sub == x86_find:
                             sub = self.random.choice(x86_sub)
-                        # Random substitution is the same, do nothing
+                        # Continue the search if the selection is the matching entry.
                         if sub == x86_find:
                             continue
                         res_ass = sub[1]
-                        # Create assembly replacing match groups
+                        # Fill each {name} in the template with the text from its named match group.
                         for match in matches:
                             for name, value in match.groupdict().items():
                                 res_ass = res_ass.replace("{%s}" % name, value)
@@ -201,25 +230,22 @@ class X86Handler:
                                     hex(address),
                                     op["opcode"],
                                     res_ass))
-                        # Assemble new code
                         new_assembly = self.assemble_code(res_ass)
-                        # Check if new assembly is equal in size
+                        # Accept only a replacement with the same byte length as the matched instructions.
                         if len(new_assembly) == (next_address - address) * 2:
                             replacements.append({"offset": address, "newbytes": new_assembly})
-                            # Avoid patching over again
+                            # Resume the scan after the last instruction in this patch.
                             count = match_end - 1
-                            # Restart mutations to reseed random nops
+                            # Rebuild the table to select new NOP encodings.
                             self.init_mutations()
                             break
                         else:
                             if self.debug:
                                 print("[DEBUG] Instruction opcodes are different in size")
                 else:
-                    # Previous iteration failed, continue finding substitutions
-                    # for this instruction
+                    # Check the next group if this group produced no patch.
                     continue
-                # Previous iteration was completed correctly, stop
-                # finding substitutions for this instruction
+                # Stop the search at this address after the first patch.
                 break
         return replacements
 
