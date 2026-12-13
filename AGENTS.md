@@ -17,6 +17,11 @@ comments, docstrings, and technical explanations about this project.
 
 For the full rules and dictionary, see the [ASD-STE100 specification][ste].
 
+## Mutation engine
+
+Update [INSTRUCTION_REPLACEMENTS.md](INSTRUCTION_REPLACEMENTS.md) when supported
+modes, replacement rules, operand restrictions, or required options change.
+
 ## Publishing
 
 GitHub Actions starts the [Release workflow][release] when you push a tag in

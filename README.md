@@ -23,6 +23,8 @@ file parsing and code analysis.
 
 ## Mutation examples
 
+See the [instruction replacement reference](INSTRUCTION_REPLACEMENTS.md) for all supported replacements.
+
 These radare2 excerpts show changes in two test binaries built from [tests/hello_world.c](tests/hello_world.c).
 Use `--risky` for the stack-based `MOV` and the `XOR` to `SUB` replacements shown here.
 
