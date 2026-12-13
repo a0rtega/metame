@@ -140,6 +140,16 @@ class X86Handler:
             ((re.compile(rf"^lea (?P<a>{register}), \[{source}\]$"),), "lea {a}, [{b}]", True),
         ))
 
+        if self.bits == 32:
+            # Exchange the base and index in LEA when the scale is one and there is no displacement.
+            lea_pair = re.compile(
+                rf"^lea (?P<a>{register32}), \[(?P<b>{lea_base}) \+ (?P<c>(?!(?P=b)\b){lea_base})\]$"
+            )
+            self.X86_SUBS.append((
+                ((lea_pair,), "lea {a}, [{b} + {c}]", True),
+                ((), "lea {a}, [{c} + {b}]", False),
+            ))
+
         # Reverse the order of two different registers of the same size in TEST.
         test_registers = (register32,) if self.bits == 32 else (register32, register)
         for test_register in test_registers:
@@ -149,14 +159,17 @@ class X86Handler:
                 ((), "test {b}, {a}", False),
             ))
 
-        # Use the two-byte XCHG encoding for legacy registers other than EAX.
-        xchg_register = r"e(?:[b-d]x|[sd]i|[bs]p)"
-        xchg_pair = re.compile(rf"^xchg (?P<a>{xchg_register}), (?P<b>(?!(?P=a)\b){xchg_register})$")
-        # Reverse the order of the two different registers in XCHG.
-        self.X86_SUBS.append((
-            ((xchg_pair,), "xchg {a}, {b}", True),
-            ((), "xchg {b}, {a}", False),
-        ))
+        # Exclude EAX and RAX to use the ModR/M encoding in both operand orders.
+        xchg_registers = (r"e(?:[b-d]x|[sd]i|[bs]p)",)
+        if self.bits == 64:
+            xchg_registers += (r"r(?:[b-d]x|[sd]i|[bs]p|[89]|1[0-5])",)
+        # Reverse the order of two different registers of the same size in XCHG.
+        for xchg_register in xchg_registers:
+            xchg_pair = re.compile(rf"^xchg (?P<a>{xchg_register}), (?P<b>(?!(?P=a)\b){xchg_register})$")
+            self.X86_SUBS.append((
+                ((xchg_pair,), "xchg {a}, {b}", True),
+                ((), "xchg {b}, {a}", False),
+            ))
 
         # Exchange `cmp edx, edx` and `cmp ecx, ecx`.
         # Both instructions set the flags to the same values.

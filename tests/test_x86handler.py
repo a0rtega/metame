@@ -38,13 +38,29 @@ class X86HandlerTest(unittest.TestCase):
                         [{"offset": 0x1000, "newbytes": expected}],
                     )
 
+    def test_swap_of_distinct_lea_base_and_index_registers(self):
+        handler = X86Handler(32, force_replace=True)
+        for opcode, encoding, replacement in (
+            ("lea edx, [esi + edi]", "8d143e", "8d1437"),
+            ("lea edx, [edi + esi]", "8d1437", "8d143e"),
+        ):
+            with self.subTest(opcode=opcode):
+                op = self.operation(handler, 0x1000, opcode)
+                self.assertEqual(op["bytes"], encoding)
+                self.assertEqual(
+                    handler.replace_fcn_opcodes({"ops": [op]}),
+                    [{"offset": 0x1000, "newbytes": replacement}],
+                )
+
     def test_mov_and_lea_exclude_other_operand_forms(self):
         for bits, opcodes in (
-            (32, ("mov edx, esp", "mov edx, ebp", "lea edx, [esi + 4]", "mov edx, [esi]")),
+            (32, ("mov edx, esp", "mov edx, ebp", "lea edx, [esi + 4]", "mov edx, [esi]",
+                  "lea edx, [esi + esi]", "lea edx, [esi + edi*2]", "lea edx, [esi + edi + 4]",
+                  "lea edx, [ebp + esi]", "lea edx, [esp + esi]")),
             (64, ("mov rdx, rsp", "mov rdx, rbp", "mov rdx, r12", "mov rdx, r13",
                   "lea rdx, [rsi + rdi]", "mov edx, esp", "mov edx, r13d", "lea edx, [rbp]",
                   "lea edx, [r12]", "lea edx, [esi]", "lea edx, [rsi + 4]",
-                  "lea edx, [rdx]", "lea r8d, [r8]")),
+                  "lea edx, [rdx]", "lea r8d, [r8]", "lea edx, [esi + edi]")),
         ):
             handler = X86Handler(bits, force_replace=True)
             for opcode in opcodes:
@@ -217,11 +233,28 @@ class X86HandlerTest(unittest.TestCase):
             handler = X86Handler(bits, force_replace=True)
             opcodes = ("xchg eax, edx", "xchg edx, eax", "xchg edx, edx", "xchg dword ptr [esi], edx")
             if bits == 64:
-                opcodes += ("xchg esi, r8d",)
+                opcodes += ("xchg esi, r8d", "xchg rax, rdx", "xchg rdx, rax", "xchg rdx, rdx",
+                            "xchg qword ptr [rsi], rdx")
             for opcode in opcodes:
                 with self.subTest(bits=bits, opcode=opcode):
                     op = self.operation(handler, 0x1000, opcode)
                     self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
+    def test_swap_of_distinct_64_bit_xchg_registers(self):
+        handler = X86Handler(64, force_replace=True)
+        for opcode, encoding, replacement in (
+            ("xchg rdx, rsi", "4887f2", "4887d6"),
+            ("xchg rsi, rdx", "4887d6", "4887f2"),
+            ("xchg r8, rsi", "4987f0", "4c87c6"),
+            ("xchg rsi, r8", "4c87c6", "4987f0"),
+        ):
+            with self.subTest(opcode=opcode):
+                op = self.operation(handler, 0x1000, opcode)
+                self.assertEqual(op["bytes"], encoding)
+                self.assertEqual(
+                    handler.replace_fcn_opcodes({"ops": [op]}),
+                    [{"offset": 0x1000, "newbytes": replacement}],
+                )
 
     def test_cmp_edx_edx_and_cmp_ecx_ecx_are_mutable(self):
         for bits in (32, 64):
