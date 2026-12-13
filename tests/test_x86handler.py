@@ -198,6 +198,37 @@ class X86HandlerTest(unittest.TestCase):
                 op["bytes"] = encoding
                 self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
 
+    def test_shl_swaps_immediate_counts_with_the_same_low_five_bits(self):
+        for bits, register, prefix in ((32, "edx", "c1e2"), (64, "r8d", "41c1e0")):
+            handler = X86Handler(bits, force_replace=True, seed=42)
+            for count in range(256):
+                with self.subTest(bits=bits, count=count):
+                    op = {
+                        "addr": 0x1000, "type": "shl", "opcode": f"shl {register}, {count}",
+                        "bytes": f"{prefix}{count:02x}",
+                    }
+                    [replacement] = handler.replace_fcn_opcodes({"ops": [op]})
+                    encoded = replacement["newbytes"]
+                    new_count = int(encoded[-2:], 16)
+                    self.assertEqual(replacement["offset"], op["addr"])
+                    self.assertEqual(encoded[:-2], prefix)
+                    self.assertNotEqual(new_count, count)
+                    self.assertEqual(new_count & 0x1f, count & 0x1f)
+
+    def test_shl_count_one_retains_the_immediate_byte(self):
+        handler = X86Handler(64, force_replace=True)
+        op = self.operation(handler, 0x1000, "shl r8d, 0x21")
+        with patch.object(handler.random, "randrange", return_value=1):
+            patches = handler.replace_fcn_opcodes({"ops": [op]})
+        self.assertEqual(patches, [{"offset": 0x1000, "newbytes": "41c1e001"}])
+
+    def test_shl_count_swap_excludes_other_operand_forms(self):
+        handler = X86Handler(64, force_replace=True)
+        for opcode in ("shl rdx, 2", "shl dx, 2", "shl dword ptr [rsi], 2", "shl edx, cl", "shl edx, 1"):
+            with self.subTest(opcode=opcode):
+                op = self.operation(handler, 0x1000, opcode)
+                self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
     def test_swap_of_distinct_test_registers(self):
         for bits, first, second, size in (
             (32, "edx", "esi", 2),

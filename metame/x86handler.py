@@ -42,13 +42,15 @@ class X86Handler:
         """Build the substitution groups for the selected x86 mode.
 
         Each group in X86_SUBS contains alternative instruction sequences.
-        Each entry has a tuple of opcode patterns, an assembly template, and a match flag.
+        Each entry has a tuple of opcode patterns, a replacement, and a match flag.
+        The replacement is an assembly template or a function that returns assembly for the first operation.
+        The function returns None to reject the operation.
         Each pattern matches one disassembled instruction.
         A true flag lets the engine use the entry as a match or a replacement.
         A false flag lets the engine use the entry only as a replacement.
         The risky option adds substitutions that can change flags or use the stack.
         """
-        self.mutables = frozenset(("nop", "acmp", "cmp", "or", "and", "mov", "lea", "add", "sub"))
+        self.mutables = frozenset(("nop", "acmp", "cmp", "or", "and", "mov", "lea", "add", "sub", "shl"))
         register32 = r"e(?:[a-d]x|[sd]i|[bs]p)"
         legacy_lea_base = r"[a-d]x|[sd]i"
         if self.bits == 32:
@@ -130,6 +132,13 @@ class X86Handler:
                 ((re.compile(rf"^{mnemonic} (?P<a>{zero_register}), (?:0x)?0$"),), f"{mnemonic} {{a}}, 0", True)
                 for mnemonic in mnemonics
             ))
+
+        # A 32-bit SHL uses the low five bits of the immediate count.
+        shift = re.compile(rf"^shl (?P<a>{register32}), (?P<count>-?(?:0x[0-9a-f]+|[0-9]+))$")
+        self.X86_SUBS.append((
+            ((shift,), "shl {a}, {count}", True),
+            ((), self._shl_count_assembly, False),
+        ))
 
         # Use base registers that require no SIB byte or displacement.
         source = rf"(?P<b>(?!(?P=a)\b){lea_base})"
@@ -213,6 +222,17 @@ class X86Handler:
                     ),
                 ])
 
+    def _shl_count_assembly(self, op):
+        encoding = op["bytes"]
+        # Match the C1 register encoding with an immediate byte.
+        if not re.fullmatch(r"(?:[0-9a-f]{2})*c1e[0-7][0-9a-f]{2}", encoding):
+            return None
+        # Change only the upper three bits of the count.
+        count = int(encoding[-2:], 16) ^ (self.random.randrange(1, 8) << 5)
+        # Keep the immediate encoding when the new count is one.
+        octets = (*bytes.fromhex(encoding[:-2]), count)
+        return ".byte " + ", ".join(f"{byte:#04x}" for byte in octets)
+
     def assemble_code(self, codestr):
         encoding, count = self.ks.asm(codestr)
         return "".join(["%02x" % i for i in encoding])
@@ -273,10 +293,15 @@ class X86Handler:
                         if sub == x86_find:
                             continue
                         res_ass = sub[1]
-                        # Fill each {name} in the template with the text from its named match group.
-                        for match in matches:
-                            for name, value in match.groupdict().items():
-                                res_ass = res_ass.replace("{%s}" % name, value)
+                        if callable(res_ass):
+                            res_ass = res_ass(op)
+                            if res_ass is None:
+                                continue
+                        else:
+                            # Fill each {name} in the template with the text from its named match group.
+                            for match in matches:
+                                for name, value in match.groupdict().items():
+                                    res_ass = res_ass.replace("{%s}" % name, value)
                         new_assembly = self.assemble_code(res_ass)
                         # Accept only a replacement with the same byte length as the matched instructions.
                         if len(new_assembly) == (next_address - address) * 2:
