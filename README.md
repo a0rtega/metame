@@ -115,6 +115,11 @@ Use `--seed INTEGER` to repeat the replacement choices for the same input and op
 
 Use `metame -h` for help.
 
+## References
+
+See the [References wiki page](https://github.com/a0rtega/metame/wiki/References)
+for research papers and other resources that refer to metame.
+
 ## License
 
 This project is released under the terms of the MIT license.
