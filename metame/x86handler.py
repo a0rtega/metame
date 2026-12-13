@@ -48,7 +48,7 @@ class X86Handler:
         A false flag lets the engine use the entry only as a replacement.
         The risky option adds substitutions that can change flags or use the stack.
         """
-        self.mutables = frozenset(("nop", "acmp", "cmp", "or", "and", "mov", "lea"))
+        self.mutables = frozenset(("nop", "acmp", "cmp", "or", "and", "mov", "lea", "add", "sub"))
         register32 = r"e(?:[a-d]x|[sd]i|[bs]p)"
         legacy_lea_base = r"[a-d]x|[sd]i"
         if self.bits == 32:
@@ -119,6 +119,12 @@ class X86Handler:
             for mnemonic in logical_mnemonics
         ))
 
+        # Exchange ADD and SUB with a 32-bit register and an 8-bit immediate of zero.
+        self.X86_SUBS.append((
+            ((re.compile(rf"^add (?P<a>{register32}), (?:0x)?0$"),), "add {a}, 0", True),
+            ((re.compile(rf"^sub (?P<a>{register32}), (?:0x)?0$"),), "sub {a}, 0", True),
+        ))
+
         # Use base registers that require no SIB byte or displacement.
         source = rf"(?P<b>(?!(?P=a)\b){lea_base})"
         # Exchange MOV and LEA for a copy between different registers.
@@ -154,7 +160,7 @@ class X86Handler:
         ))
 
         if self.risky:
-            self.mutables |= {"xor", "sub"}
+            self.mutables |= {"xor"}
             xor_sub_reg = r"e.." if self.bits == 32 else r"[er].."
             # Exchange XOR and SUB to set a register to zero.
             # The two instructions can set the flags differently.

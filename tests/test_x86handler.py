@@ -127,6 +127,37 @@ class X86HandlerTest(unittest.TestCase):
                 op = self.operation(handler, 0x1000, opcode)
                 self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
 
+    def test_add_and_sub_zero_are_mutable(self):
+        for bits, register, add_bytes, sub_bytes in (
+            (32, "edx", "83c200", "83ea00"),
+            (64, "edx", "83c200", "83ea00"),
+            (64, "r8d", "4183c000", "4183e800"),
+        ):
+            handler = X86Handler(bits, force_replace=True)
+            for mnemonic, encoding, replacement in (("add", add_bytes, sub_bytes), ("sub", sub_bytes, add_bytes)):
+                for immediate in ("0", "0x0"):
+                    opcode = f"{mnemonic} {register}, {immediate}"
+                    with self.subTest(bits=bits, opcode=opcode):
+                        op = self.operation(handler, 0x1000, opcode)
+                        self.assertEqual(op["bytes"], encoding)
+                        self.assertEqual(
+                            handler.replace_fcn_opcodes({"ops": [op]}),
+                            [{"offset": 0x1000, "newbytes": replacement}],
+                        )
+
+    def test_add_and_sub_zero_exclude_other_operand_forms(self):
+        handler = X86Handler(64, force_replace=True)
+        for opcode in ("add edx, 1", "sub edx, -1", "add dword ptr [rsi], 0", "sub rdx, 0"):
+            with self.subTest(opcode=opcode):
+                op = self.operation(handler, 0x1000, opcode)
+                self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
+        for opcode, encoding in (("add edx, 0", "81c200000000"), ("sub eax, 0", "2d00000000")):
+            with self.subTest(opcode=opcode, encoding=encoding):
+                op = self.operation(handler, 0x1000, opcode)
+                op["bytes"] = encoding
+                self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
     def test_swap_of_distinct_test_registers(self):
         for bits, first, second, size in (
             (32, "edx", "esi", 2),
