@@ -48,7 +48,7 @@ class X86Handler:
         A false flag lets the engine use the entry only as a replacement.
         The risky option adds substitutions that can change flags or use the stack.
         """
-        self.mutables = frozenset(("nop", "acmp", "cmp", "or", "mov", "lea"))
+        self.mutables = frozenset(("nop", "acmp", "cmp", "or", "and", "mov", "lea"))
         register32 = r"e(?:[a-d]x|[sd]i|[bs]p)"
         legacy_lea_base = r"[a-d]x|[sd]i"
         if self.bits == 32:
@@ -69,11 +69,6 @@ class X86Handler:
                 (
                     ((re.compile(r"^nop$"),re.compile(r"^nop$")), "nop; nop", True),
                     ((), "%s" % self.get_nops(2), False),
-                ),
-                # Exchange TEST and OR when both operands are the same 32-bit register.
-                (
-                    ((re.compile(r"^test (?P<a>e..), (?P<b>(?P=a))$"),), "test {a}, {b}", True),
-                    ((re.compile(r"^or (?P<a>e..), (?P<b>(?P=a))$"),), "or {a}, {b}", True),
                 ),
             ]
         else:
@@ -115,6 +110,14 @@ class X86Handler:
                     ((mov,), f"mov {{a}}, {prefix}{{b}}{suffix}", True),
                     ((lea,), "lea {a}, [r{b}]", True),
                 ))
+
+        # Exchange OR and AND when both operands are the same 32-bit register.
+        # Include TEST in 32-bit mode because the register write preserves the full value.
+        logical_mnemonics = ("test", "or", "and") if self.bits == 32 else ("or", "and")
+        self.X86_SUBS.append(tuple(
+            ((re.compile(rf"^{mnemonic} (?P<a>{register32}), (?P=a)$"),), f"{mnemonic} {{a}}, {{a}}", True)
+            for mnemonic in logical_mnemonics
+        ))
 
         # Use base registers that require no SIB byte or displacement.
         source = rf"(?P<b>(?!(?P=a)\b){lea_base})"

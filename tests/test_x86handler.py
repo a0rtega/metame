@@ -82,21 +82,50 @@ class X86HandlerTest(unittest.TestCase):
     def test_32_bit_register_semantics_in_64_bit_mode(self):
         handler = X86Handler(64, force_replace=True)
         for register in ("eax", "r8d", "r9d"):
-            for mnemonic in ("mov", "test", "or"):
+            for mnemonic in ("mov", "test"):
                 with self.subTest(register=register, mnemonic=mnemonic):
                     op = self.operation(handler, 0x1000, f"{mnemonic} {register}, {register}")
                     self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
 
-    def test_full_width_test_and_or_are_still_mutable(self):
-        for bits, register in ((32, "eax"), (64, "rax"), (64, "r10")):
-            with self.subTest(bits=bits, register=register):
-                handler = X86Handler(bits, force_replace=True)
+    def test_64_bit_test_and_or_are_still_mutable(self):
+        for register in ("rax", "r10"):
+            with self.subTest(register=register):
+                handler = X86Handler(64, force_replace=True)
                 op = self.operation(handler, 0x1000, f"test {register}, {register}")
                 expected = handler.assemble_code(f"or {register}, {register}")
                 self.assertEqual(
                     handler.replace_fcn_opcodes({"ops": [op]}),
                     [{"offset": 0x1000, "newbytes": expected}],
                 )
+
+    def test_logical_self_operations_use_mode_specific_replacements(self):
+        for bits, register, size, mnemonics in (
+            (32, "edx", 2, ("test", "or", "and")),
+            (64, "edx", 2, ("or", "and")),
+            (64, "r8d", 3, ("or", "and")),
+        ):
+            handler = X86Handler(bits, force_replace=True, seed=42)
+            operations = [
+                self.operation(handler, 0x1000, f"{mnemonic} {register}, {register}")
+                for mnemonic in mnemonics
+            ]
+            for op in operations:
+                with self.subTest(bits=bits, opcode=op["opcode"]):
+                    expected = {other["bytes"] for other in operations if other != op}
+                    actual = set()
+                    for _ in range(16):
+                        [replacement] = handler.replace_fcn_opcodes({"ops": [op]})
+                        self.assertEqual(replacement["offset"], op["addr"])
+                        self.assertEqual(len(replacement["newbytes"]), size * 2)
+                        actual.add(replacement["newbytes"])
+                    self.assertEqual(actual, expected)
+
+    def test_or_and_require_the_same_32_bit_register(self):
+        handler = X86Handler(64, force_replace=True)
+        for opcode in ("or edx, esi", "and edx, esi", "and edx, 1", "and edx, [rsi]", "and rdx, rdx"):
+            with self.subTest(opcode=opcode):
+                op = self.operation(handler, 0x1000, opcode)
+                self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
 
     def test_swap_of_distinct_test_registers(self):
         for bits, first, second, size in (
