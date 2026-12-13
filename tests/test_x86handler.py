@@ -1,5 +1,7 @@
 import random
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from unittest.mock import patch
 
 from metame.x86handler import X86Handler
@@ -94,6 +96,22 @@ class X86HandlerTest(unittest.TestCase):
                     [replacement] = handler.replace_fcn_opcodes({"ops": nops[:size]})
                     self.assertEqual(replacement["offset"], 0x1000)
                     self.assertIn(replacement["newbytes"], expected[size])
+
+    def test_nop_sequences_require_one_byte_encodings(self):
+        ops = [
+            {"addr": 0x1000 + offset, "type": "nop", "opcode": "nop", "bytes": encoding}
+            for offset, encoding in ((0, "6690"), (2, "6690"), (4, "90"), (5, "2e90"), (7, "90"), (8, "90"))
+        ]
+        for bits in (32, 64):
+            with self.subTest(bits=bits):
+                handler = X86Handler(bits, debug=True, force_replace=True, seed=42)
+                output = StringIO()
+                with redirect_stdout(output):
+                    [replacement] = handler.replace_fcn_opcodes({"ops": ops})
+                self.assertEqual(replacement["offset"], 0x1007)
+                self.assertEqual(len(replacement["newbytes"]), 4)
+                self.assertIn("Replacing instruction at 0x1007", output.getvalue())
+                self.assertNotIn("different in size", output.getvalue())
 
     def test_32_bit_register_semantics_in_64_bit_mode(self):
         handler = X86Handler(64, force_replace=True)

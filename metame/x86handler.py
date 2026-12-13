@@ -244,9 +244,13 @@ class X86Handler:
                     matches = []
                     address = next_address = None
                     for pattern, matched_op in zip(patterns, ops[count:match_end]):
-                        match = pattern.match(matched_op.get("opcode") or "")
+                        opcode = matched_op.get("opcode") or ""
+                        match = pattern.match(opcode)
                         opcode_bytes = matched_op.get("bytes")
                         if not match or not opcode_bytes or len(opcode_bytes) % 2:
+                            break
+                        # The NOP sequence rules match only one-byte NOPs.
+                        if opcode == "nop" and opcode_bytes != "90":
                             break
                         op_address = matched_op.get("addr")
                         if op_address is None:
@@ -273,23 +277,20 @@ class X86Handler:
                         for match in matches:
                             for name, value in match.groupdict().items():
                                 res_ass = res_ass.replace("{%s}" % name, value)
-                        if self.debug:
-                            print("[DEBUG] Replacing instruction at %s (%s) with: %s ... " % (
-                                    hex(address),
-                                    op["opcode"],
-                                    res_ass))
                         new_assembly = self.assemble_code(res_ass)
                         # Accept only a replacement with the same byte length as the matched instructions.
                         if len(new_assembly) == (next_address - address) * 2:
+                            if self.debug:
+                                print(f"[DEBUG] Replacing instruction at {address:#x} ({op['opcode']}) "
+                                      f"with: {res_ass} ... ")
                             replacements.append({"offset": address, "newbytes": new_assembly})
                             # Resume the scan after the last instruction in this patch.
                             count = match_end - 1
                             # Rebuild the table to select new NOP encodings.
                             self.init_mutations()
                             break
-                        else:
-                            if self.debug:
-                                print("[DEBUG] Instruction opcodes are different in size")
+                        elif self.debug:
+                            print(f"[DEBUG] Instruction opcodes are different in size at {address:#x} ({op['opcode']})")
                 else:
                     # Check the next group if this group produced no patch.
                     continue
