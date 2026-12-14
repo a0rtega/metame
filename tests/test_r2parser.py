@@ -6,8 +6,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, call, patch
 
-from metame import main
-from metame.r2parser import PatchWriteError, R2Parser
+from metame import PatchWriteError, UnsupportedBinaryError, main, mutate
+from metame.constants import ARCHITECTURE_HANDLERS
+from metame.r2parser import R2Parser
 
 
 class R2ParserTest(unittest.TestCase):
@@ -15,7 +16,7 @@ class R2ParserTest(unittest.TestCase):
         self.r2 = Mock()
         self.r2.cmd.return_value = json.dumps({"bin": {"arch": "x86", "bits": 64}})
         with patch("metame.r2parser.r2pipe.open", return_value=self.r2), redirect_stdout(StringIO()):
-            self.parser = R2Parser("input", anal=False, force_replace=True)
+            self.parser = R2Parser("input", analyze=False, force_replace=True)
         self.r2.reset_mock()
 
     def test_patch_collection_omits_overlaps_between_functions(self):
@@ -51,8 +52,8 @@ class R2ParserTest(unittest.TestCase):
         last = {"addr": 0x4000, "ops": []}
         self.r2.cmd.side_effect = [json.dumps(functions), "", json.dumps(first), "{}", json.dumps(last)]
         stderr = StringIO()
-        with redirect_stdout(StringIO()), redirect_stderr(stderr), patch(
-            "metame.r2parser.x86handler.X86Handler"
+        with redirect_stdout(StringIO()), redirect_stderr(stderr), patch.object(
+            self.parser, "_handler_type"
         ) as handler:
             replace = handler.return_value.replace_fcn_opcodes
             replace.return_value = []
@@ -186,8 +187,8 @@ class R2ParserTest(unittest.TestCase):
                 main()
 
             self.assertEqual(stdout.getvalue(), "")
-            self.assertEqual(open_pipe.call_args_list[0], call(str(source), ["-2"]))
-            self.assertEqual(open_pipe.call_args_list[1].args[1], ["-2", "-w"])
+            staged_path = open_pipe.call_args_list[0].args[0]
+            self.assertEqual(open_pipe.call_args_list, [call(staged_path, ["-2"]), call(staged_path, ["-2", "-w"])])
             self.assertEqual(writer.cmd.call_args_list, [call("ij"), call("wx 39c9 @4096"), call("p8 2 @4096")])
             self.assertTrue(output.is_file())
 
@@ -223,3 +224,48 @@ class R2ParserTest(unittest.TestCase):
                 if existing_output:
                     self.assertEqual(output.read_bytes(), b"previous output")
                 self.assertEqual(set(Path(directory).iterdir()), {source, output} if existing_output else {source})
+
+    def test_mutate_selects_the_handler_for_the_detected_mode(self):
+        info = json.dumps({"bin": {"arch": "test_arch", "bits": 16}})
+        function = {"ops": []}
+        reader = Mock()
+        reader.cmd.side_effect = {
+            "ij": info, "aaa": "",
+            "aflj": json.dumps([{"name": "main", "type": "fcn", "offset": 0x1000}]),
+            "pdfj @ 0x1000": json.dumps(function),
+        }.__getitem__
+        writer = Mock()
+        writer.cmd.side_effect = {"ij": info, "wx 6690 @4096": "", "p8 2 @4096": "6690"}.__getitem__
+        handler = Mock()
+        handler.return_value.replace_fcn_opcodes.return_value = [{"offset": 0x1000, "newbytes": "6690"}]
+
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "input"
+            output = Path(directory) / "output"
+            source.write_bytes(b"input")
+            with patch.dict(ARCHITECTURE_HANDLERS, {("test_arch", 16): handler}), patch(
+                "metame.r2parser.r2pipe.open", side_effect=[reader, writer]
+            ):
+                self.assertEqual(mutate(source, str(output), seed=42, force=True), 1)
+
+            self.assertTrue(output.is_file())
+            self.assertEqual(source.read_bytes(), b"input")
+        handler.assert_called_once_with(16, False, True, risky=False, seed=42)
+        handler.return_value.replace_fcn_opcodes.assert_called_once_with(function)
+        reader.quit.assert_called_once_with()
+        writer.quit.assert_called_once_with()
+
+    def test_mutate_rejects_an_unsupported_mode(self):
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "input"
+            output = Path(directory) / "output"
+            source.write_bytes(b"input")
+            output.write_bytes(b"previous output")
+            self.r2.cmd.return_value = json.dumps({"bin": {"arch": "test_arch", "bits": 64}})
+            with patch("metame.r2parser.r2pipe.open", return_value=self.r2):
+                with self.assertRaisesRegex(UnsupportedBinaryError, "test_arch"):
+                    mutate(source, output)
+
+            self.assertEqual(output.read_bytes(), b"previous output")
+            self.assertEqual(set(Path(directory).iterdir()), {source, output})
+        self.r2.quit.assert_called_once_with()

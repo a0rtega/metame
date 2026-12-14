@@ -115,6 +115,23 @@ Use `--seed INTEGER` to repeat the replacement choices for the same input and op
 
 Use `metame -h` for help.
 
+### Use metame as a Python library
+
+```python
+from metame import mutate
+
+patch_count = mutate("original.exe", "mutation.exe", seed=42)
+```
+
+`mutate()` accepts strings and `pathlib.Path` objects.
+It selects a handler for the executable's architecture and returns the number of patches it applied.
+Use a different path for the output file.
+metame replaces an existing output file after it verifies all patches.
+
+Use the same `seed`, input file, and options to repeat the replacement choices.
+Set `debug=True` to display debug messages.
+The function raises `UnsupportedBinaryError` for an unsupported format or architecture and `PatchWriteError` if patch verification fails.
+
 ## References
 
 See the [References wiki page](https://github.com/a0rtega/metame/wiki/References)

@@ -1,6 +1,3 @@
-
-import metame.constants as constants
-
 import re
 import random
 from keystone import *

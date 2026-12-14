@@ -1,8 +1,7 @@
 
 import sys
 
-import metame.x86handler as x86handler
-import metame.constants as constants
+from .constants import ARCHITECTURE_HANDLERS
 
 import r2pipe
 try:
@@ -24,12 +23,16 @@ def _non_overlapping_patches(patches):
 
 
 class PatchWriteError(RuntimeError):
-    pass
+    """metame could not verify a patch in the output file."""
+
+
+class UnsupportedBinaryError(ValueError):
+    """metame could not identify or use the executable format or architecture."""
 
 
 class R2Parser:
     def __init__(
-        self, filename, anal, debug=False, force_replace=False, write=False, *, risky=False, seed=None, quiet=False,
+        self, filename, analyze, debug=False, force_replace=False, write=False, *, risky=False, seed=None, quiet=False,
     ):
         self.debug = debug and not quiet
         self.force = force_replace
@@ -41,25 +44,29 @@ class R2Parser:
             flags.append("-w")
         self._info("Opening file with r2")
         self.r2 = r2pipe.open(filename, flags)
-        info = json.loads(self.r2.cmd("ij").replace("\\", "\\\\"))
-        if "bin" not in info.keys():
-            raise Exception("[ERROR] File type not supported")
-        if not info["bin"]["bits"] in constants.supported_bits or \
-           not info["bin"]["arch"] in constants.supported_archs:
-            raise Exception("[ERROR] Architecture not supported")
-        self.arch = info["bin"]["arch"]
-        self.bits = info["bin"]["bits"]
-        if anal:
-            self._info("Analyzing functions with r2")
-            self.r2.cmd("aaa")
+        try:
+            info = json.loads(self.r2.cmd("ij").replace("\\", "\\\\"))
+            binary = info.get("bin") if isinstance(info, dict) else None
+            if not isinstance(binary, dict) or "arch" not in binary or "bits" not in binary:
+                raise UnsupportedBinaryError("Cannot identify the executable format or architecture.")
+            self.arch = binary["arch"]
+            self.bits = binary["bits"]
+            self._handler_type = ARCHITECTURE_HANDLERS.get((self.arch, self.bits))
+            if self._handler_type is None:
+                raise UnsupportedBinaryError(f"metame does not support {self.arch} ({self.bits}-bit).")
+            if analyze:
+                self._info("Analyzing functions with r2")
+                self.r2.cmd("aaa")
+        except BaseException:
+            self.close()
+            raise
 
     def _info(self, message):
         if not self.quiet:
             print(f"[INFO] {message}")
 
     def iterate_fcn(self):
-        if self.arch == "x86":
-            arch = x86handler.X86Handler(self.bits, self.debug, self.force, risky=self.risky, seed=self.seed)
+        handler = self._handler_type(self.bits, self.debug, self.force, risky=self.risky, seed=self.seed)
         replacements = []
         self._info("Loading functions information")
         fcns = json.loads(self.r2.cmd("aflj"))
@@ -74,7 +81,7 @@ class R2Parser:
             if not isinstance(fcn_ctx, dict) or not isinstance(fcn_ctx.get("ops"), list):
                 print(f"[ERROR] Error disassembling function {f['name']}", file=sys.stderr)
                 continue
-            replacements += arch.replace_fcn_opcodes(fcn_ctx)
+            replacements += handler.replace_fcn_opcodes(fcn_ctx)
         return _non_overlapping_patches(replacements)
 
     def patch_binary(self, patches):
