@@ -147,6 +147,23 @@ class X86Handler:
             ((re.compile(rf"^lea (?P<a>{register}), \[{source}\]$"),), "lea {a}, [{b}]", "lea"),
         ))
 
+        # These base-only LEA forms need a SIB byte or a zero displacement.
+        # The equivalent MOV is one byte shorter, so append a one-byte NOP.
+        if self.bits == 32:
+            special_lea_bases = (("esp", "esp"), ("ebp", "ebp"))
+        else:
+            special_lea_bases = (("rsp", "esp"), ("rbp", "ebp"), ("r12", "r12d"), ("r13", "r13d"))
+        for base, source32 in special_lea_bases:
+            destination_sources = ((register32, source32),)
+            if self.bits == 64:
+                destination_sources += ((register, base),)
+            for destination, mov_source in destination_sources:
+                lea = re.compile(rf"^lea (?P<a>{destination}), \[{base}\]$")
+                self.X86_SUBS.append((
+                    ((lea,), f"lea {{a}}, [{base}]", "lea"),
+                    ((), self._nop_replacement(1, f"mov {{a}}, {mov_source}; {{nop}}"), None),
+                ))
+
         if self.bits == 32:
             # Exchange the base and index in LEA when the scale is one and there is no displacement.
             lea_pair = re.compile(

@@ -40,6 +40,39 @@ class X86HandlerTest(unittest.TestCase):
                         [{"offset": 0x1000, "newbytes": expected}],
                     )
 
+    def test_lea_bases_with_sib_or_displacement_become_padded_moves(self):
+        for bits, dst, base, source in (
+            (32, "edx", "esp", "esp"),
+            (32, "edx", "ebp", "ebp"),
+            (32, "esp", "esp", "esp"),
+            (64, "rdx", "rsp", "rsp"),
+            (64, "rdx", "rbp", "rbp"),
+            (64, "rdx", "r12", "r12"),
+            (64, "rdx", "r13", "r13"),
+            (64, "edx", "rsp", "esp"),
+            (64, "edx", "rbp", "ebp"),
+            (64, "edx", "r12", "r12d"),
+            (64, "edx", "r13", "r13d"),
+            (64, "r8", "rsp", "rsp"),
+            (64, "r8d", "r12", "r12d"),
+            (64, "rsp", "rsp", "rsp"),
+        ):
+            with self.subTest(bits=bits, dst=dst, base=base):
+                handler = X86Handler(bits, force_replace=True)
+                op = self.operation(handler, 0x1000, f"lea {dst}, [{base}]")
+                expected = handler.assemble_code(f"mov {dst}, {source}") + "90"
+                self.assertEqual(len(expected), len(op["bytes"]))
+                self.assertEqual(
+                    handler.replace_fcn_opcodes({"ops": [op]}),
+                    [{"offset": 0x1000, "newbytes": expected}],
+                )
+
+    def test_padded_mov_lea_rejects_longer_encodings(self):
+        handler = X86Handler(64, force_replace=True)
+        op = self.operation(handler, 0x1000, "lea rdx, [rbp]")
+        op["bytes"] = "488d9500000000"
+        self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
     def test_swap_of_distinct_lea_base_and_index_registers(self):
         handler = X86Handler(32, force_replace=True)
         for opcode, encoding, replacement in (
@@ -57,12 +90,14 @@ class X86HandlerTest(unittest.TestCase):
     def test_mov_and_lea_exclude_other_operand_forms(self):
         for bits, opcodes in (
             (32, ("mov edx, esp", "mov edx, ebp", "lea edx, [esi + 4]", "mov edx, [esi]",
-                  "lea edx, [esi + esi]", "lea edx, [esi + edi*2]", "lea edx, [esi + edi + 4]",
+                  "lea edx, [esp + 4]", "lea edx, [ebp + 4]", "lea edx, [esi + esi]",
+                  "lea edx, [esi + edi*2]", "lea edx, [esi + edi + 4]",
                   "lea edx, [ebp + esi]", "lea edx, [esp + esi]")),
             (64, ("mov rdx, rsp", "mov rdx, rbp", "mov rdx, r12", "mov rdx, r13",
-                  "lea rdx, [rsi + rdi]", "mov edx, esp", "mov edx, r13d", "lea edx, [rbp]",
-                  "lea edx, [r12]", "lea edx, [esi]", "lea edx, [rsi + 4]",
-                  "lea edx, [rdx]", "lea r8d, [r8]", "lea edx, [esi + edi]")),
+                  "lea rdx, [rsi + rdi]", "mov edx, esp", "mov edx, r13d",
+                  "lea rdx, [rsp + 4]", "lea rdx, [r12 + 4]", "lea edx, [r13 + 4]",
+                  "lea edx, [esi]", "lea edx, [rsi + 4]", "lea edx, [rdx]",
+                  "lea r8d, [r8]", "lea edx, [esi + edi]")),
         ):
             handler = X86Handler(bits, force_replace=True)
             for opcode in opcodes:
