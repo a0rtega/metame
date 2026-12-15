@@ -87,11 +87,12 @@ class X86Handler:
                     ((re.compile(r"^nop$"),) * 2, "nop; nop", "nop"),
                     ((), self._nop_replacement(2), None),
                 ),
-                # Exchange TEST and OR when both operands are the same 64-bit register.
-                # A 32-bit OR would clear the upper 32 bits of the destination register.
+                # Exchange logical operations on the same 64-bit register.
+                # A 32-bit OR or AND would clear the upper 32 bits.
                 (
                     ((re.compile(rf"^test (?P<a>{register}), (?P<b>(?P=a))$"),), "test {a}, {b}", "test"),
                     ((re.compile(rf"^or (?P<a>{register}), (?P<b>(?P=a))$"),), "or {a}, {b}", "or"),
+                    ((re.compile(rf"^and (?P<a>{register}), (?P<b>(?P=a))$"),), "and {a}, {b}", "and"),
                 ),
             ]
 

@@ -51,7 +51,7 @@ The `pop` or `popfd` restores `esp` but leaves the written bytes in stack memory
 | --- | --- |
 | Two one-byte `nop` instructions → one two-byte `nop` | Each original `nop` has the encoding `90`. |
 | Three one-byte `nop` instructions → one two-byte `nop` and one one-byte `nop`, in either order | Each original `nop` has the encoding `90`. |
-| `test reg, reg` ↔ `or reg, reg` | Both operands are the same 64-bit general-purpose register. |
+| `test reg, reg` ↔ `or reg, reg` ↔ `and reg, reg` | Both operands are the same 64-bit general-purpose register. |
 | `or reg, reg` ↔ `and reg, reg` | Both operands are the same 32-bit general-purpose register. |
 | `add reg, 0` ↔ `sub reg, 0` | The register is a 32-bit general-purpose register. The encoding uses an 8-bit immediate. |
 | `sub reg, 0` ↔ `cmp reg, 0` | The register is a 64-bit general-purpose register. The encoding uses an 8-bit immediate. |
