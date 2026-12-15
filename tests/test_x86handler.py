@@ -249,8 +249,8 @@ class X86HandlerTest(unittest.TestCase):
             (32, "edx", {"add": "83c200", "sub": "83ea00", "cmp": "83fa00"}),
             (64, "edx", {"add": "83c200", "sub": "83ea00"}),
             (64, "r8d", {"add": "4183c000", "sub": "4183e800"}),
-            (64, "rdx", {"sub": "4883ea00", "cmp": "4883fa00"}),
-            (64, "r8", {"sub": "4983e800", "cmp": "4983f800"}),
+            (64, "rdx", {"add": "4883c200", "sub": "4883ea00", "cmp": "4883fa00"}),
+            (64, "r8", {"add": "4983c000", "sub": "4983e800", "cmp": "4983f800"}),
         ):
             handler = X86Handler(bits, force_replace=True, seed=42)
             for mnemonic, encoding in encodings.items():
@@ -260,7 +260,7 @@ class X86HandlerTest(unittest.TestCase):
                         op = self.operation(handler, 0x1000, opcode)
                         self.assertEqual(op["bytes"], encoding)
                         actual = set()
-                        for _ in range(16 if bits == 32 else 1):
+                        for _ in range(16):
                             [replacement] = handler.replace_fcn_opcodes({"ops": [op]})
                             self.assertEqual(replacement["offset"], op["addr"])
                             actual.add(replacement["newbytes"])
@@ -268,14 +268,14 @@ class X86HandlerTest(unittest.TestCase):
 
     def test_zero_immediate_arithmetic_excludes_other_operand_forms(self):
         handler = X86Handler(64, force_replace=True)
-        for opcode in ("add edx, 1", "sub edx, -1", "add dword ptr [rsi], 0", "add rdx, 0",
+        for opcode in ("add edx, 1", "sub edx, -1", "add dword ptr [rsi], 0", "add rdx, 1",
                        "cmp edx, 0", "cmp rdx, 1", "cmp qword ptr [rsi], 0"):
             with self.subTest(opcode=opcode):
                 op = self.operation(handler, 0x1000, opcode)
                 self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
 
         for opcode, encoding in (("add edx, 0", "81c200000000"), ("sub eax, 0", "2d00000000"),
-                                 ("cmp rdx, 0", "4881fa00000000")):
+                                 ("add rdx, 0", "4881c200000000"), ("cmp rdx, 0", "4881fa00000000")):
             with self.subTest(opcode=opcode, encoding=encoding):
                 op = self.operation(handler, 0x1000, opcode)
                 op["bytes"] = encoding

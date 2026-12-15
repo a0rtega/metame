@@ -127,7 +127,7 @@ class X86Handler:
         if self.bits == 32:
             zero_groups = ((register32, ("add", "sub", "cmp")),)
         else:
-            zero_groups = ((register32, ("add", "sub")), (register, ("sub", "cmp")))
+            zero_groups = ((register32, ("add", "sub")), (register, ("add", "sub", "cmp")))
         for zero_register, mnemonics in zero_groups:
             self.X86_SUBS.append(tuple(
                 ((re.compile(rf"^{mnemonic} (?P<a>{zero_register}), (?:0x)?0$"),), f"{mnemonic} {{a}}, 0", mnemonic)
