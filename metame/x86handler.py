@@ -172,10 +172,11 @@ class X86Handler:
                     ((), self._nop_replacement(1, f"mov {{a}}, {mov_source}; {{nop}}"), None),
                 ))
 
-        if self.bits == 32:
-            # Exchange the base and index in LEA when the scale is one and there is no displacement.
+        # Exchange the base and index in LEA when the scale is one and there is no displacement.
+        lea_destinations = (register32,) if self.bits == 32 else (register32, register)
+        for destination in lea_destinations:
             lea_pair = re.compile(
-                rf"^lea (?P<a>{register32}), \[(?P<b>{lea_base}) \+ (?P<c>(?!(?P=b)\b){lea_base})\]$"
+                rf"^lea (?P<a>{destination}), \[(?P<b>{lea_base}) \+ (?P<c>(?!(?P=b)\b){lea_base})\]$"
             )
             self.X86_SUBS.append((
                 ((lea_pair,), "lea {a}, [{b} + {c}]", "lea"),

@@ -59,6 +59,7 @@ The `pop` or `popfd` restores `esp` but leaves the written bytes in stack memory
 | `mov dst, src` ↔ `lea dst, [src]` | The operands use different 64-bit general-purpose registers. The source is `rax`, `rbx`, `rcx`, `rdx`, `rsi`, `rdi`, `r8`, `r9`, `r10`, `r11`, `r14`, or `r15`. |
 | `mov dst, src` ↔ `lea dst, [base]` | The operands use different 32-bit general-purpose registers. The base is the 64-bit register that contains the source, such as `rsi` for `esi`. The rule uses the same base register list as the 64-bit copy rule. |
 | `lea dst, [base]` → `mov dst, src; nop` | The base is `rsp`, `rbp`, `r12`, or `r13`. The source is the base register with the destination width. The destination is a 32-bit or 64-bit general-purpose register. |
+| `lea dst, [base + index]` ↔ `lea dst, [index + base]` | The destination is a 32-bit or 64-bit general-purpose register. The base and index are different registers from the 64-bit copy-rule base list. The scale is one and there is no displacement. |
 | `test first, second` ↔ `test second, first` | The operands are different general-purpose registers. Both are 32-bit or both are 64-bit. |
 | `xchg first, second` ↔ `xchg second, first` | The operands are different registers from `ebx`, `ecx`, `edx`, `esi`, `edi`, `ebp`, and `esp`. |
 | `xchg first, second` ↔ `xchg second, first` | The operands are different 64-bit general-purpose registers. The rule excludes `rax`. |

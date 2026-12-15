@@ -87,6 +87,46 @@ class X86HandlerTest(unittest.TestCase):
                     [{"offset": 0x1000, "newbytes": replacement}],
                 )
 
+    def test_swap_of_lea_address_registers_in_64_bit_mode(self):
+        handler = X86Handler(64, force_replace=True)
+        for destination, base, index in (
+            ("rdx", "rsi", "rdi"),
+            ("edx", "rsi", "rdi"),
+            ("rdx", "r8", "rsi"),
+            ("r9", "r8", "rsi"),
+            ("r8d", "r15", "rax"),
+            ("rax", "r8", "r9"),
+        ):
+            first = f"lea {destination}, [{base} + {index}]"
+            second = f"lea {destination}, [{index} + {base}]"
+            for opcode, replacement in ((first, second), (second, first)):
+                with self.subTest(opcode=opcode):
+                    op = self.operation(handler, 0x1000, opcode)
+                    expected = handler.assemble_code(replacement)
+                    self.assertNotEqual(expected, op["bytes"])
+                    self.assertEqual(len(expected), len(op["bytes"]))
+                    self.assertEqual(
+                        handler.replace_fcn_opcodes({"ops": [op]}),
+                        [{"offset": 0x1000, "newbytes": expected}],
+                    )
+
+    def test_lea_address_swap_excludes_other_64_bit_forms(self):
+        handler = X86Handler(64, force_replace=True)
+        for opcode in (
+            "lea rdx, [rsi + rsi]",
+            "lea rdx, [rsp + rsi]",
+            "lea rdx, [rbp + rsi]",
+            "lea rdx, [r12 + rsi]",
+            "lea rdx, [r13 + rsi]",
+            "lea rdx, [rsi + r12]",
+            "lea rdx, [rsi + rdi*2]",
+            "lea rdx, [rsi + rdi + 4]",
+            "lea dx, [rsi + rdi]",
+        ):
+            with self.subTest(opcode=opcode):
+                op = self.operation(handler, 0x1000, opcode)
+                self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
     def test_mov_and_lea_exclude_other_operand_forms(self):
         for bits, opcodes in (
             (32, ("mov edx, esp", "mov edx, ebp", "lea edx, [esi + 4]", "mov edx, [esi]",
@@ -94,7 +134,7 @@ class X86HandlerTest(unittest.TestCase):
                   "lea edx, [esi + edi*2]", "lea edx, [esi + edi + 4]",
                   "lea edx, [ebp + esi]", "lea edx, [esp + esi]")),
             (64, ("mov rdx, rsp", "mov rdx, rbp", "mov rdx, r12", "mov rdx, r13",
-                  "lea rdx, [rsi + rdi]", "mov edx, esp", "mov edx, r13d",
+                  "mov edx, esp", "mov edx, r13d",
                   "lea rdx, [rsp + 4]", "lea rdx, [r12 + 4]", "lea edx, [r13 + 4]",
                   "lea edx, [esi]", "lea edx, [rsi + 4]", "lea edx, [rdx]",
                   "lea r8d, [r8]", "lea edx, [esi + edi]")),
