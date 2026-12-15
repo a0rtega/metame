@@ -134,6 +134,16 @@ class X86Handler:
                 for mnemonic in mnemonics
             ))
 
+        # Replace zeroing AND with XOR and a one-byte NOP.
+        # Both instructions leave AF undefined.
+        and_zero_registers = (register32,) if self.bits == 32 else (register32, register)
+        for and_zero_register in and_zero_registers:
+            and_zero = re.compile(rf"^and (?P<a>{and_zero_register}), (?:0x)?0$")
+            self.X86_SUBS.append((
+                ((and_zero,), "and {a}, 0", "and"),
+                ((), self._nop_replacement(1, "xor {a}, {a}; {nop}"), None),
+            ))
+
         # Preserve the processor-masked immediate count for each shift.
         shift_registers = (register32,) if self.bits == 32 else (register32, register)
         for mnemonic in ("shl", "shr", "sar"):

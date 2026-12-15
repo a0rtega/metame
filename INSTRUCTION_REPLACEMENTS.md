@@ -20,6 +20,7 @@ The `→` symbol shows a replacement that works in one direction.
 | Two one-byte `nop` instructions → one two-byte `nop` | Each original `nop` has the encoding `90`. |
 | Three one-byte `nop` instructions → one two-byte `nop` and one one-byte `nop`, in either order | Each original `nop` has the encoding `90`. |
 | `test reg, reg` ↔ `or reg, reg` ↔ `and reg, reg` | Both operands are the same 32-bit general-purpose register. |
+| `and reg, 0` → `xor reg, reg; nop` | The register is a 32-bit general-purpose register. The original encoding uses opcode `83` and an immediate byte of zero. |
 | `add reg, 0` ↔ `sub reg, 0` ↔ `cmp reg, 0` | The register is a 32-bit general-purpose register. The encoding uses an 8-bit immediate. |
 | `shl reg, count`, `shr reg, count`, or `sar reg, count` → the same instruction with `new_count` | The register is a 32-bit general-purpose register. The encoding uses opcode `c1` and an immediate count byte. |
 | `mov dst, src` ↔ `lea dst, [src]` | The operands use different 32-bit general-purpose registers. The source is `eax`, `ebx`, `ecx`, `edx`, `esi`, or `edi`. |
@@ -53,6 +54,7 @@ The `pop` or `popfd` restores `esp` but leaves the written bytes in stack memory
 | Three one-byte `nop` instructions → one two-byte `nop` and one one-byte `nop`, in either order | Each original `nop` has the encoding `90`. |
 | `test reg, reg` ↔ `or reg, reg` ↔ `and reg, reg` | Both operands are the same 64-bit general-purpose register. |
 | `or reg, reg` ↔ `and reg, reg` | Both operands are the same 32-bit general-purpose register. |
+| `and reg, 0` → `xor reg, reg; nop` | The register is a 32-bit or 64-bit general-purpose register. The original encoding uses opcode `83` and an immediate byte of zero. |
 | `add reg, 0` ↔ `sub reg, 0` | The register is a 32-bit general-purpose register. The encoding uses an 8-bit immediate. |
 | `add reg, 0` ↔ `sub reg, 0` ↔ `cmp reg, 0` | The register is a 64-bit general-purpose register. The encoding uses an 8-bit immediate. |
 | `shl reg, count`, `shr reg, count`, or `sar reg, count` → the same instruction with `new_count` | The register is a 32-bit or 64-bit general-purpose register. The encoding uses opcode `c1` and an immediate count byte. |

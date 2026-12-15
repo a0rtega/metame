@@ -281,6 +281,47 @@ class X86HandlerTest(unittest.TestCase):
                 op["bytes"] = encoding
                 self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
 
+    def test_and_zero_becomes_padded_xor(self):
+        for bits, register, original, replacement in (
+            (32, "edx", "83e200", "31d290"),
+            (32, "esp", "83e400", "31e490"),
+            (64, "edx", "83e200", "31d290"),
+            (64, "r8d", "4183e000", "4531c090"),
+            (64, "rdx", "4883e200", "4831d290"),
+            (64, "r8", "4983e000", "4d31c090"),
+        ):
+            handler = X86Handler(bits, force_replace=True)
+            for immediate in ("0", "0x0"):
+                opcode = f"and {register}, {immediate}"
+                with self.subTest(bits=bits, opcode=opcode):
+                    op = self.operation(handler, 0x1000, opcode)
+                    self.assertEqual(op["bytes"], original)
+                    self.assertEqual(
+                        handler.replace_fcn_opcodes({"ops": [op]}),
+                        [{"offset": 0x1000, "newbytes": replacement}],
+                    )
+
+    def test_and_zero_rejects_other_operand_forms(self):
+        handler = X86Handler(64, force_replace=True)
+        for opcode in (
+            "and edx, 1", "and rdx, 1", "and edx, -1", "and dx, 0", "and rdx, rsi",
+            "and dword ptr [rsi], 0", "and qword ptr [rsi], 0",
+        ):
+            with self.subTest(opcode=opcode):
+                op = self.operation(handler, 0x1000, opcode)
+                self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
+        for opcode, encoding in (
+            ("and edx, 0", "81e200000000"),
+            ("and eax, 0", "2500000000"),
+            ("and rdx, 0", "4881e200000000"),
+            ("and r8, 0", "4981e000000000"),
+        ):
+            with self.subTest(opcode=opcode, encoding=encoding):
+                op = self.operation(handler, 0x1000, opcode)
+                op["bytes"] = encoding
+                self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
     def test_shift_count_swaps_preserve_the_masked_count(self):
         for bits, mnemonic, register, prefix, mask in (
             (32, "shl", "edx", "c1e2", 0x1f),
