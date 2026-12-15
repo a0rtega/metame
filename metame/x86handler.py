@@ -48,7 +48,9 @@ class X86Handler:
         The risky option adds substitutions that can change AF or write to the stack.
         """
         self._nop_templates = []
-        self.mutables = frozenset(("nop", "acmp", "cmp", "or", "and", "mov", "lea", "add", "sub", "shl"))
+        self.mutables = frozenset((
+            "nop", "acmp", "cmp", "or", "and", "mov", "lea", "add", "sub", "shl", "shr", "sar",
+        ))
         register32 = r"e(?:[a-d]x|[sd]i|[bs]p)"
         legacy_lea_base = r"[a-d]x|[sd]i"
         if self.bits == 32:
@@ -132,12 +134,17 @@ class X86Handler:
                 for mnemonic in mnemonics
             ))
 
-        # A 32-bit SHL uses the low five bits of the immediate count.
-        shift = re.compile(rf"^shl (?P<a>{register32}), (?P<count>-?(?:0x[0-9a-f]+|[0-9]+))$")
-        self.X86_SUBS.append((
-            ((shift,), "shl {a}, {count}", "shl"),
-            ((), self._shl_count_assembly, None),
-        ))
+        # Preserve the processor-masked immediate count for each shift.
+        shift_registers = (register32,) if self.bits == 32 else (register32, register)
+        for mnemonic in ("shl", "shr", "sar"):
+            for shift_register in shift_registers:
+                shift = re.compile(
+                    rf"^{mnemonic} (?P<a>{shift_register}), (?P<count>-?(?:0x[0-9a-f]+|[0-9]+))$"
+                )
+                self.X86_SUBS.append((
+                    ((shift,), f"{mnemonic} {{a}}, {{count}}", mnemonic),
+                    ((), self._shift_count_assembly, None),
+                ))
 
         # Use base registers that require no SIB byte or displacement.
         source = rf"(?P<b>(?!(?P=a)\b){lea_base})"
@@ -260,13 +267,24 @@ class X86Handler:
             template.replace("{nop}", self.get_nops(size)) for size, template in self._nop_templates
         ]
 
-    def _shl_count_assembly(self, op):
+    def _shift_count_assembly(self, op):
         encoding = op["bytes"]
-        # Match the C1 register encoding with an immediate byte.
-        if not re.fullmatch(r"(?:[0-9a-f]{2})*c1e[0-7][0-9a-f]{2}", encoding):
+        mnemonic = (op.get("opcode") or "").partition(" ")[0]
+        modrm_patterns = {"shl": r"e[0-7]", "shr": r"e[8-f]", "sar": r"f[8-f]"}
+        modrm_pattern = modrm_patterns.get(mnemonic)
+        if modrm_pattern is None:
             return None
-        # Change only the upper three bits of the count.
-        count = int(encoding[-2:], 16) ^ (self.random.randrange(1, 8) << 5)
+        # Match the C1 register encoding for this shift operation.
+        if not re.fullmatch(rf"(?:[0-9a-f]{{2}})*c1{modrm_pattern}[0-9a-f]{{2}}", encoding):
+            return None
+        count_bits = 5
+        if self.bits == 64 and len(encoding) >= 8:
+            rex = int(encoding[-8:-6], 16)
+            if 0x48 <= rex <= 0x4f:
+                count_bits = 6
+        # Change only the immediate bits that the processor ignores.
+        count = int(encoding[-2:], 16)
+        count ^= self.random.randrange(1, 1 << (8 - count_bits)) << count_bits
         # Keep the immediate encoding when the new count is one.
         octets = (*bytes.fromhex(encoding[:-2]), count)
         return ".byte " + ", ".join(f"{byte:#04x}" for byte in octets)

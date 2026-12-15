@@ -21,7 +21,7 @@ The `→` symbol shows a replacement that works in one direction.
 | Three one-byte `nop` instructions → one two-byte `nop` and one one-byte `nop`, in either order | Each original `nop` has the encoding `90`. |
 | `test reg, reg` ↔ `or reg, reg` ↔ `and reg, reg` | Both operands are the same 32-bit general-purpose register. |
 | `add reg, 0` ↔ `sub reg, 0` ↔ `cmp reg, 0` | The register is a 32-bit general-purpose register. The encoding uses an 8-bit immediate. |
-| `shl reg, count` → `shl reg, new_count` | The register is a 32-bit general-purpose register. The count is an immediate byte. |
+| `shl reg, count`, `shr reg, count`, or `sar reg, count` → the same instruction with `new_count` | The register is a 32-bit general-purpose register. The encoding uses opcode `c1` and an immediate count byte. |
 | `mov dst, src` ↔ `lea dst, [src]` | The operands use different 32-bit general-purpose registers. The source is `eax`, `ebx`, `ecx`, `edx`, `esi`, or `edi`. |
 | `lea dst, [base]` → `mov dst, base; nop` | The base is `esp` or `ebp`. The destination is a 32-bit general-purpose register. |
 | `lea dst, [base + index]` ↔ `lea dst, [index + base]` | The destination is a 32-bit general-purpose register. The base and index are different registers from `eax`, `ebx`, `ecx`, `edx`, `esi`, and `edi`. The scale is one and there is no displacement. |
@@ -55,7 +55,7 @@ The `pop` or `popfd` restores `esp` but leaves the written bytes in stack memory
 | `or reg, reg` ↔ `and reg, reg` | Both operands are the same 32-bit general-purpose register. |
 | `add reg, 0` ↔ `sub reg, 0` | The register is a 32-bit general-purpose register. The encoding uses an 8-bit immediate. |
 | `sub reg, 0` ↔ `cmp reg, 0` | The register is a 64-bit general-purpose register. The encoding uses an 8-bit immediate. |
-| `shl reg, count` → `shl reg, new_count` | The register is a 32-bit general-purpose register. The count is an immediate byte. |
+| `shl reg, count`, `shr reg, count`, or `sar reg, count` → the same instruction with `new_count` | The register is a 32-bit or 64-bit general-purpose register. The encoding uses opcode `c1` and an immediate count byte. |
 | `mov dst, src` ↔ `lea dst, [src]` | The operands use different 64-bit general-purpose registers. The source is `rax`, `rbx`, `rcx`, `rdx`, `rsi`, `rdi`, `r8`, `r9`, `r10`, `r11`, `r14`, or `r15`. |
 | `mov dst, src` ↔ `lea dst, [base]` | The operands use different 32-bit general-purpose registers. The base is the 64-bit register that contains the source, such as `rsi` for `esi`. The rule uses the same base register list as the 64-bit copy rule. |
 | `lea dst, [base]` → `mov dst, src; nop` | The base is `rsp`, `rbp`, `r12`, or `r13`. The source is the base register with the destination width. The destination is a 32-bit or 64-bit general-purpose register. |
@@ -78,8 +78,9 @@ The 64-bit general-purpose registers include `r8` through `r15`.
 - A two-byte `nop` has one prefix byte followed by `90`.
   The prefix can be `66`, `26`, `2e`, `36`, or `3e` in both modes.
   In 64-bit mode, the prefix can also be `48`.
-- The `shl` replacement applies to the register form with opcode byte `c1` and an immediate count byte.
-  It changes the upper three bits of the count and keeps the lower five bits.
-  The processor uses the lower five bits for a 32-bit shift count.
+- The `shl`, `shr`, and `sar` replacements apply to the register form with opcode byte `c1` and an immediate count byte.
+- A 32-bit shift replacement changes the upper three count bits and keeps the lower five bits.
+- A 64-bit shift replacement changes the upper two count bits and keeps the lower six bits.
+  The processor uses the kept bits for the shift count.
 - When both operands are the same register, `sub` clears the auxiliary carry flag (AF).
   For `xor`, AF is undefined.

@@ -241,13 +241,26 @@ class X86HandlerTest(unittest.TestCase):
                 op["bytes"] = encoding
                 self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
 
-    def test_shl_swaps_immediate_counts_with_the_same_low_five_bits(self):
-        for bits, register, prefix in ((32, "edx", "c1e2"), (64, "r8d", "41c1e0")):
+    def test_shift_count_swaps_preserve_the_masked_count(self):
+        for bits, mnemonic, register, prefix, mask in (
+            (32, "shl", "edx", "c1e2", 0x1f),
+            (32, "shr", "edx", "c1ea", 0x1f),
+            (32, "sar", "edx", "c1fa", 0x1f),
+            (64, "shl", "r8d", "41c1e0", 0x1f),
+            (64, "shr", "r8d", "41c1e8", 0x1f),
+            (64, "sar", "r8d", "41c1f8", 0x1f),
+            (64, "shl", "rdx", "48c1e2", 0x3f),
+            (64, "shr", "rdx", "48c1ea", 0x3f),
+            (64, "sar", "rdx", "48c1fa", 0x3f),
+            (64, "shl", "r8", "49c1e0", 0x3f),
+            (64, "shr", "r8", "49c1e8", 0x3f),
+            (64, "sar", "r8", "49c1f8", 0x3f),
+        ):
             handler = X86Handler(bits, force_replace=True, seed=42)
             for count in range(256):
-                with self.subTest(bits=bits, count=count):
+                with self.subTest(bits=bits, mnemonic=mnemonic, register=register, count=count):
                     op = {
-                        "addr": 0x1000, "type": "shl", "opcode": f"shl {register}, {count}",
+                        "addr": 0x1000, "type": mnemonic, "opcode": f"{mnemonic} {register}, {count}",
                         "bytes": f"{prefix}{count:02x}",
                     }
                     [replacement] = handler.replace_fcn_opcodes({"ops": [op]})
@@ -256,20 +269,43 @@ class X86HandlerTest(unittest.TestCase):
                     self.assertEqual(replacement["offset"], op["addr"])
                     self.assertEqual(encoded[:-2], prefix)
                     self.assertNotEqual(new_count, count)
-                    self.assertEqual(new_count & 0x1f, count & 0x1f)
+                    self.assertEqual(new_count & mask, count & mask)
 
-    def test_shl_count_one_retains_the_immediate_byte(self):
-        handler = X86Handler(64, force_replace=True)
-        op = self.operation(handler, 0x1000, "shl r8d, 0x21")
-        with patch.object(handler.random, "randrange", return_value=1):
-            patches = handler.replace_fcn_opcodes({"ops": [op]})
-        self.assertEqual(patches, [{"offset": 0x1000, "newbytes": "41c1e001"}])
-
-    def test_shl_count_swap_excludes_other_operand_forms(self):
-        handler = X86Handler(64, force_replace=True)
-        for opcode in ("shl rdx, 2", "shl dx, 2", "shl dword ptr [rsi], 2", "shl edx, cl", "shl edx, 1"):
+    def test_shift_count_one_retains_the_immediate_byte(self):
+        for opcode, original, replacement in (
+            ("shl r8d, 0x21", "41c1e021", "41c1e001"),
+            ("shr rdx, 0x41", "48c1ea41", "48c1ea01"),
+            ("sar r8, 0x41", "49c1f841", "49c1f801"),
+        ):
             with self.subTest(opcode=opcode):
+                handler = X86Handler(64, force_replace=True)
                 op = self.operation(handler, 0x1000, opcode)
+                self.assertEqual(op["bytes"], original)
+                with patch.object(handler.random, "randrange", return_value=1):
+                    patches = handler.replace_fcn_opcodes({"ops": [op]})
+                self.assertEqual(patches, [{"offset": 0x1000, "newbytes": replacement}])
+
+    def test_shift_count_swap_excludes_other_operand_forms(self):
+        handler = X86Handler(64, force_replace=True)
+        for mnemonic in ("shl", "shr", "sar"):
+            for opcode in (
+                f"{mnemonic} dx, 2",
+                f"{mnemonic} dword ptr [rsi], 2",
+                f"{mnemonic} edx, cl",
+                f"{mnemonic} edx, 1",
+                f"{mnemonic} rdx, 1",
+            ):
+                with self.subTest(opcode=opcode):
+                    op = self.operation(handler, 0x1000, opcode)
+                    self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
+    def test_shift_count_requires_matching_modrm_operation(self):
+        handler = X86Handler(64, force_replace=True)
+        for mnemonic, encoding in (("shl", "c1ea02"), ("shr", "c1fa02"), ("sar", "c1e202")):
+            with self.subTest(mnemonic=mnemonic):
+                op = {
+                    "addr": 0x1000, "type": mnemonic, "opcode": f"{mnemonic} edx, 2", "bytes": encoding,
+                }
                 self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
 
     def test_swap_of_distinct_test_registers(self):
