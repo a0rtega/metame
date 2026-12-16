@@ -281,6 +281,41 @@ class X86HandlerTest(unittest.TestCase):
                 op["bytes"] = encoding
                 self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
 
+    def test_cmp_zero_risky_test_replacements(self):
+        for bits, register, mnemonics in (
+            (32, "edx", ("add", "sub", "test")),
+            (64, "edx", ("test",)),
+            (64, "r8d", ("test",)),
+            (64, "rdx", ("add", "sub", "test")),
+            (64, "r8", ("add", "sub", "test")),
+        ):
+            handler = X86Handler(bits, force_replace=True, risky=True, seed=42)
+            op = self.operation(handler, 0x1000, f"cmp {register}, 0")
+            expected = set()
+            for mnemonic in mnemonics:
+                if mnemonic == "test":
+                    expected.add(handler.assemble_code(f"test {register}, {register}") + "90")
+                else:
+                    expected.add(handler.assemble_code(f"{mnemonic} {register}, 0"))
+            actual = set()
+            for _ in range(32):
+                [replacement] = handler.replace_fcn_opcodes({"ops": [op]})
+                self.assertEqual(replacement["offset"], op["addr"])
+                self.assertEqual(len(replacement["newbytes"]), len(op["bytes"]))
+                actual.add(replacement["newbytes"])
+            self.assertEqual(actual, expected)
+
+        for bits, register, encoding in (
+            (32, "edx", "81fa00000000"),
+            (64, "edx", "81fa00000000"),
+            (64, "rdx", "4881fa00000000"),
+        ):
+            with self.subTest(bits=bits, register=register, encoding=encoding):
+                handler = X86Handler(bits, force_replace=True, risky=True)
+                op = self.operation(handler, 0x1000, f"cmp {register}, 0")
+                op["bytes"] = encoding
+                self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
     def test_and_zero_becomes_padded_xor(self):
         for bits, register, original, replacement in (
             (32, "edx", "83e200", "31d290"),
@@ -519,6 +554,29 @@ class X86HandlerTest(unittest.TestCase):
                 self.assertEqual(replacement["offset"], 0x1000)
                 self.assertEqual(len(replacement["newbytes"]), len(op["bytes"]))
                 self.assertNotEqual(replacement["newbytes"], op["bytes"])
+
+    def test_add_self_and_shl_one_require_risky_mode(self):
+        for bits, register, add_encoding, shl_encoding in (
+            (32, "edx", "01d2", "d1e2"),
+            (32, "esp", "01e4", "d1e4"),
+            (64, "edx", "01d2", "d1e2"),
+            (64, "r8d", "4501c0", "41d1e0"),
+            (64, "rdx", "4801d2", "48d1e2"),
+            (64, "r8", "4d01c0", "49d1e0"),
+        ):
+            default = X86Handler(bits, force_replace=True)
+            handler = X86Handler(bits, force_replace=True, risky=True)
+            add = self.operation(handler, 0x1000, f"add {register}, {register}")
+            shl = self.operation(handler, 0x1000, f"shl {register}, 1")
+            self.assertEqual(add["bytes"], add_encoding)
+            self.assertEqual(shl["bytes"], shl_encoding)
+            for op, replacement in ((add, shl_encoding), (shl, add_encoding)):
+                with self.subTest(bits=bits, opcode=op["opcode"]):
+                    self.assertEqual(default.replace_fcn_opcodes({"ops": [op]}), [])
+                    self.assertEqual(
+                        handler.replace_fcn_opcodes({"ops": [op]}),
+                        [{"offset": 0x1000, "newbytes": replacement}],
+                    )
 
     def test_xor_and_sub_replacements_require_risky_mode(self):
         for bits, register in ((32, "edx"), (64, "edx"), (64, "rdx")):

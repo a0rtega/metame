@@ -128,11 +128,23 @@ class X86Handler:
             zero_groups = ((register32, ("add", "sub", "cmp")),)
         else:
             zero_groups = ((register32, ("add", "sub")), (register, ("add", "sub", "cmp")))
+            if self.risky:
+                zero_groups += ((register32, ("cmp",)),)
+        # Use separate match groups so risky TEST applies only to CMP.
         for zero_register, mnemonics in zero_groups:
-            self.X86_SUBS.append(tuple(
-                ((re.compile(rf"^{mnemonic} (?P<a>{zero_register}), (?:0x)?0$"),), f"{mnemonic} {{a}}, 0", mnemonic)
-                for mnemonic in mnemonics
-            ))
+            for match_mnemonic in mnemonics:
+                group = tuple(
+                    (
+                        (re.compile(rf"^{mnemonic} (?P<a>{zero_register}), (?:0x)?0$"),),
+                        f"{mnemonic} {{a}}, 0",
+                        mnemonic if mnemonic == match_mnemonic else None,
+                    )
+                    for mnemonic in mnemonics
+                )
+                if self.risky and match_mnemonic == "cmp":
+                    # CMP clears AF, but TEST leaves it undefined.
+                    group += (((), self._nop_replacement(1, "test {a}, {a}; {nop}"), None),)
+                self.X86_SUBS.append(group)
 
         # Replace zeroing AND with XOR and a one-byte NOP.
         # Both instructions leave AF undefined.
@@ -223,6 +235,16 @@ class X86Handler:
 
         if self.risky:
             self.mutables |= {"xor"}
+            add_shl_registers = (register32,) if self.bits == 32 else (register32, register)
+            for add_shl_register in add_shl_registers:
+                add_self = re.compile(rf"^add (?P<a>{add_shl_register}), (?P=a)$")
+                shl_one = re.compile(rf"^shl (?P<a>{add_shl_register}), (?:0x)?1$")
+                # ADD defines AF, but SHL leaves it undefined.
+                self.X86_SUBS.append((
+                    ((add_self,), "add {a}, {a}", "add"),
+                    ((shl_one,), "shl {a}, 1", "shl"),
+                ))
+
             xor_sub_reg = r"e.." if self.bits == 32 else r"[er].."
             # Exchange XOR and SUB to set a register to zero.
             # XOR leaves the auxiliary carry flag (AF) undefined.

@@ -34,6 +34,8 @@ The `→` symbol shows a replacement that works in one direction.
 
 | Original and replacement | Conditions |
 | --- | --- |
+| `add reg, reg` ↔ `shl reg, 1` | Both operands are the same 32-bit general-purpose register. The `shl` encoding uses opcode `d1`. |
+| `cmp reg, 0` → `test reg, reg; nop` | The register is a 32-bit general-purpose register. The original encoding uses opcode `83` and an immediate byte of zero. |
 | `xor reg, reg` ↔ `sub reg, reg` | Both operands are the same 32-bit general-purpose register. |
 | `mov reg, 0` → `pushfd; xor reg, reg; popfd; nop`, `pushfd; sub reg, reg; popfd; nop`, or `pushfd; and reg, 0; popfd` | The destination is a 32-bit general-purpose register other than `esp`. |
 | `mov reg, 1` → `pushfd; xor reg, reg; inc reg; popfd` | The destination is a 32-bit general-purpose register other than `esp`. |
@@ -74,6 +76,8 @@ The 64-bit general-purpose registers include `r8` through `r15`.
 
 | Original and replacement | Conditions |
 | --- | --- |
+| `add reg, reg` ↔ `shl reg, 1` | Both operands are the same 32-bit or 64-bit general-purpose register. The `shl` encoding uses opcode `d1`. |
+| `cmp reg, 0` → `test reg, reg; nop` | The register is a 32-bit or 64-bit general-purpose register. The original encoding uses opcode `83` and an immediate byte of zero. |
 | `xor reg, reg` ↔ `sub reg, reg` | Both operands are the same register. The 32-bit choices are `eax`, `ebx`, `ecx`, `edx`, `esi`, `edi`, `ebp`, `esp`, `r8d`, and `r9d`. The 64-bit choices are `rax`, `rbx`, `rcx`, `rdx`, `rsi`, `rdi`, `rbp`, `rsp`, and `r10` through `r15`. |
 
 ## Encoding and flag details
@@ -87,3 +91,5 @@ The 64-bit general-purpose registers include `r8` through `r15`.
   The processor uses the kept bits for the shift count.
 - When both operands are the same register, `sub` clears the auxiliary carry flag (AF).
   For `xor`, AF is undefined.
+- For `add reg, reg`, AF is defined. For `shl reg, 1`, AF is undefined.
+- For `cmp reg, 0`, AF is clear. For `test reg, reg`, AF is undefined.

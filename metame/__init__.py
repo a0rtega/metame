@@ -66,7 +66,7 @@ def main():
     parser.add_argument(
         "-r", "--risky",
         action="store_true",
-        help="Enable risky replacements (stack writes for MOV and auxiliary carry flag differences for XOR/SUB).",
+        help="Enable risky replacements (stack writes for MOV and auxiliary carry flag differences).",
     )
     parser.add_argument("-s", "--seed", type=int, metavar="INTEGER", help="Set the random seed for repeatable replacements.")
     args = parser.parse_args()
