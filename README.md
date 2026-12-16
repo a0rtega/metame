@@ -25,7 +25,7 @@ file parsing and code analysis.
 
 See the [instruction replacement reference](INSTRUCTION_REPLACEMENTS.md) for all supported replacements.
 
-These radare2 excerpts show changes in two test binaries built from [tests/hello_world.c](tests/hello_world.c).
+These radare2 snippets show changes in two test binaries built from [tests/hello_world.c](tests/hello_world.c).
 Use `--risky` for the stack-based `MOV` and the `XOR` to `SUB` replacements shown here.
 
 ### Register assignment in `hello_world_x86`
@@ -120,7 +120,7 @@ Use `metame -h` for help.
 ```python
 from metame import mutate
 
-patch_count = mutate("original.exe", "mutation.exe", seed=42)
+patch_count = mutate("original.exe", "mutation.exe", seed=0xa0)
 ```
 
 `mutate()` accepts strings and `pathlib.Path` objects.
