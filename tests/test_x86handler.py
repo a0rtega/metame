@@ -621,7 +621,15 @@ class X86HandlerTest(unittest.TestCase):
                     )
 
     def test_xor_and_sub_replacements_require_risky_mode(self):
-        for bits, register in ((32, "edx"), (64, "edx"), (64, "rdx")):
+        for bits, register in (
+            (32, "edx"),
+            (64, "edx"),
+            (64, "r8d"),
+            (64, "r9d"),
+            (64, "rdx"),
+            (64, "r10"),
+            (64, "r15"),
+        ):
             default = X86Handler(bits, force_replace=True)
             handler = X86Handler(bits, force_replace=True, risky=True)
             for mnemonic, replacement in (("xor", "sub"), ("sub", "xor")):
@@ -633,3 +641,11 @@ class X86HandlerTest(unittest.TestCase):
                         handler.replace_fcn_opcodes({"ops": [op]}),
                         [{"offset": 0x1000, "newbytes": expected}],
                     )
+
+    def test_xor_and_sub_retain_documented_register_exclusions(self):
+        handler = X86Handler(64, force_replace=True, risky=True)
+        for register in ("r8", "r9", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d"):
+            for mnemonic in ("xor", "sub"):
+                with self.subTest(register=register, mnemonic=mnemonic):
+                    op = self.operation(handler, 0x1000, f"{mnemonic} {register}, {register}")
+                    self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])

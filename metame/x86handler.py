@@ -62,7 +62,7 @@ class X86Handler:
             self.X86_SUBS = [
                 # Replace a 32-bit MOV to the same register with a two-byte NOP.
                 (
-                    ((re.compile(r"^mov (?P<a>e..), (?P<b>(?P=a))$"),), "mov {a}, {b}", "mov"),
+                    ((re.compile(rf"^mov (?P<a>{register}), (?P<b>(?P=a))$"),), "mov {a}, {b}", "mov"),
                     ((), self._nop_replacement(2), None),
                 ),
                 *self._nop_substitutions(),
@@ -240,7 +240,11 @@ class X86Handler:
                     ((shl_one,), "shl {a}, 1", "shl"),
                 ))
 
-            xor_sub_reg = r"e.." if self.bits == 32 else r"[er].."
+            if self.bits == 32:
+                xor_sub_reg = register32
+            else:
+                # Compose the shared patterns and retain the documented register subset.
+                xor_sub_reg = rf"(?!r(?:1[0-5]d|[89])\b)(?:{register32}|{register})"
             # Exchange XOR and SUB to set a register to zero.
             # XOR leaves the auxiliary carry flag (AF) undefined.
             # SUB clears AF when both operands are the same.
