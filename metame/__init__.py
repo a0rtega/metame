@@ -61,14 +61,14 @@ def main():
     parser.add_argument("-i", "--input", help="input file")
     parser.add_argument("-o", "--output", help="output file")
     parser.add_argument("-d", "--debug", action="store_true", help="print debug information")
-    parser.add_argument("-q", "--quiet", action="store_true", help="Suppress progress, debug, and radare2 messages.")
-    parser.add_argument("-f", "--force", action="store_true", help="force instruction replacement when possible (decreases metamorphism entropy!)")
+    parser.add_argument("-q", "--quiet", action="store_true", help="suppress progress, debug, and radare2 messages")
+    parser.add_argument("-f", "--force", action="store_true", help="force instruction replacement when possible (decreases metamorphism entropy)")
     parser.add_argument(
         "-r", "--risky",
         action="store_true",
-        help="Enable risky replacements (stack writes for MOV and auxiliary carry flag differences).",
+        help="enable risky replacements (stack writes for MOV and auxiliary carry flag differences)",
     )
-    parser.add_argument("-s", "--seed", type=int, metavar="INTEGER", help="Set the random seed for repeatable replacements.")
+    parser.add_argument("-s", "--seed", type=int, metavar="INTEGER", help="set the random seed for repeatable replacements")
     args = parser.parse_args()
 
     if not args.input or not args.output:

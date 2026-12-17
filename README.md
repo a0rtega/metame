@@ -107,13 +107,29 @@ Run `r2pm -r metame -h` to check the installation.
 
 ## Usage
 
-```
-metame -i original.exe -o mutation.exe -d
+```sh
+metame -i original.exe -o mutation.exe
 ```
 
-Use `--seed INTEGER` to repeat the replacement choices for the same input and options.
+Output of `metame -h`:
 
-Use `metame -h` for help.
+```text
+usage: metame [-h] [-i INPUT] [-o OUTPUT] [-d] [-q] [-f] [-r] [-s INTEGER]
+
+Metamorphic engine that modifies assembly code keeping the same functionality
+
+options:
+  -h, --help           show this help message and exit
+  -i, --input INPUT    input file
+  -o, --output OUTPUT  output file
+  -d, --debug          print debug information
+  -q, --quiet          suppress progress, debug, and radare2 messages
+  -f, --force          force instruction replacement when possible (decreases
+                       metamorphism entropy)
+  -r, --risky          enable risky replacements (stack writes for MOV and
+                       auxiliary carry flag differences)
+  -s, --seed INTEGER   set the random seed for repeatable replacements
+```
 
 ### Use metame as a Python library
 
@@ -128,9 +144,13 @@ It selects a handler for the executable's architecture and returns the number of
 Use a different path for the output file.
 metame replaces an existing output file after it verifies all patches.
 
-Use the same `seed`, input file, and options to repeat the replacement choices.
-Set `debug=True` to display debug messages.
-The function raises `UnsupportedBinaryError` for an unsupported format or architecture and `PatchWriteError` if patch verification fails.
+`mutate()` accepts these optional keyword arguments:
+
+- `seed`: Set an integer seed to repeat replacement choices with the same input and options.
+- `force=True`: Replace instructions when possible.
+- `risky=True`: Enable replacements that write to the stack or can change the auxiliary carry flag.
+- `debug=True`: Show debug messages unless `quiet=True`.
+- `quiet=True`: Suppress progress, debug, and radare2 messages. This is the default when `debug=False`.
 
 ## References
 
