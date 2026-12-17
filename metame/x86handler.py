@@ -181,6 +181,16 @@ class X86Handler:
                     ((), self._shift_count_assembly, None),
                 ))
 
+        if self.bits == 64:
+            # Replace a positive 64-bit immediate MOV with a 32-bit MOV and NOPs.
+            mov64_immediate = re.compile(
+                rf"^mov (?P<a>{register}), (?P<b>-?(?:0x[0-9a-f]+|[0-9]+))$"
+            )
+            self.X86_SUBS.append((
+                ((mov64_immediate,), "mov {a}, {b}", "mov"),
+                ((), self._positive_mov64_immediate_assembly, None),
+            ))
+
         # Use base registers that require no SIB byte or displacement.
         source = rf"(?P<b>(?!(?P=a)\b){lea_base})"
         # Exchange MOV and LEA for a copy between different registers.
@@ -334,6 +344,25 @@ class X86Handler:
         # Keep the immediate encoding when the new count is one.
         octets = (*bytes.fromhex(encoding[:-2]), count)
         return ".byte " + ", ".join(f"{byte:#04x}" for byte in octets)
+
+    def _positive_mov64_immediate_assembly(self, op):
+        encoding = op["bytes"]
+        # Match REX.W, C7 /0, a direct register, and a 32-bit immediate.
+        match = re.fullmatch(r"(?P<rex>4[89a-f])c7(?P<modrm>c[0-7])(?P<imm>[0-9a-f]{8})", encoding)
+        if match is None:
+            return None
+        value = int.from_bytes(bytes.fromhex(match.group("imm")), "little")
+        if value > 0x7fffffff:
+            return None
+        rex = int(match.group("rex"), 16)
+        modrm = int(match.group("modrm"), 16)
+        register = (modrm & 7) + (8 if rex & 1 else 0)
+        register32 = (
+            "eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi",
+            "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d",
+        )
+        padding = 1 if register >= 8 else 2
+        return f"mov {register32[register]}, {value:#x}; {self.get_nops(padding)}"
 
     def assemble_code(self, codestr):
         encoding, count = self.ks.asm(codestr)

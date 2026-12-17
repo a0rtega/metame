@@ -145,6 +145,49 @@ class X86HandlerTest(unittest.TestCase):
                     op = self.operation(handler, 0x1000, opcode)
                     self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
 
+    def test_positive_mov64_immediate_becomes_32_bit_mov_with_padding(self):
+        for register, register32, immediate, original, mov_encoding in (
+            ("rax", "eax", "0", "48c7c000000000", "b800000000"),
+            ("rdx", "edx", "0x7f", "48c7c27f000000", "ba7f000000"),
+            ("rsi", "esi", "0x7fffffff", "48c7c6ffffff7f", "beffffff7f"),
+            ("r8", "r8d", "0", "49c7c000000000", "41b800000000"),
+            ("r15", "r15d", "0x7f", "49c7c77f000000", "41bf7f000000"),
+        ):
+            with self.subTest(register=register, immediate=immediate):
+                handler = X86Handler(64, force_replace=True, seed=42)
+                op = self.operation(handler, 0x1000, f"mov {register}, {immediate}")
+                self.assertEqual(op["bytes"], original)
+                self.assertEqual(handler.assemble_code(f"mov {register32}, {immediate}"), mov_encoding)
+                [replacement] = handler.replace_fcn_opcodes({"ops": [op]})
+                self.assertEqual(replacement["offset"], op["addr"])
+                self.assertEqual(len(replacement["newbytes"]), len(op["bytes"]))
+                self.assertTrue(replacement["newbytes"].startswith(mov_encoding))
+                padding = replacement["newbytes"][len(mov_encoding):]
+                if register32.startswith("r"):
+                    self.assertEqual(padding, "90")
+                else:
+                    prefixes = ("66", "26", "2e", "36", "3e", "64", "65", "67", "40", "48")
+                    self.assertIn(padding, {prefix + "90" for prefix in prefixes})
+
+    def test_mov64_immediate_rejects_other_values_and_encodings(self):
+        handler = X86Handler(64, force_replace=True)
+        for opcode in ("mov rax, -1", "mov rax, 0x80000000", "mov rax, 0xffffffff",
+                       "mov eax, 0x7f", "mov edx, 0x7f"):
+            with self.subTest(opcode=opcode):
+                op = self.operation(handler, 0x1000, opcode)
+                self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
+        for opcode, encoding in (
+            ("mov rax, 0x80000000", "48c7c000000080"),
+            ("mov r8, -1", "49c7c0ffffffff"),
+            ("mov rax, 0", "48b80000000000000000"),
+            ("mov rax, 0", "6648c7c000000000"),
+        ):
+            with self.subTest(opcode=opcode, encoding=encoding):
+                op = self.operation(handler, 0x1000, opcode)
+                op["bytes"] = encoding
+                self.assertEqual(handler.replace_fcn_opcodes({"ops": [op]}), [])
+
     def test_nop_patch_preserves_each_entry_byte(self):
         for bits in (32, 64):
             handler = X86Handler(bits, force_replace=True)
