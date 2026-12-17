@@ -3,31 +3,6 @@ import random
 from keystone import *
 
 class X86Handler:
-    def get_nops(self, size, prev_ins_size=0):
-        if size == 1:
-            return "nop"
-        if size == 2:
-            # Execution can start at the prefix or at the NOP opcode.
-            # Segment overrides have no effect because this NOP has no memory operand.
-            prefixes = (
-                0x66,  # This is the operand-size override prefix.
-                0x26,  # This is the ES segment override prefix.
-                0x2e,  # This is the CS segment override prefix.
-                0x36,  # This is the SS segment override prefix.
-                0x3e,  # This is the DS segment override prefix.
-                0x64,  # This is the FS segment override prefix.
-                0x65,  # This is the GS segment override prefix.
-                0x67,  # This is the address-size override prefix.
-            )
-            if self.bits == 64:
-                prefixes += (0x40, 0x48)  # These REX prefixes have no effect on NOP.
-            return f".byte {self.random.choice(prefixes):#04x}, 0x90"
-        if size == 3:
-            two_byte_nop = self.get_nops(2)
-            return self.random.choice((f"nop; {two_byte_nop}", f"{two_byte_nop}; nop"))
-        if size == 4:
-            return f"{self.get_nops(2)}; {self.get_nops(2)}"
-
     def __init__(self, bits, debug=False, force_replace=False, *, risky=False, seed=None):
         self.bits = bits
         self.debug = debug
@@ -60,28 +35,19 @@ class X86Handler:
             register = register32
             lea_base = rf"e(?:{legacy_lea_base})"
             self.X86_SUBS = [
+                *self._nop_substitutions(),
                 # Replace a 32-bit MOV to the same register with a two-byte NOP.
                 (
                     ((re.compile(rf"^mov (?P<a>{register}), (?P<b>(?P=a))$"),), "mov {a}, {b}", "mov"),
                     ((), self._nop_replacement(2), None),
                 ),
-                *self._nop_substitutions(),
             ]
         else:
             register32 = rf"(?:{register32}|r(?:[89]|1[0-5])d)"
             register = r"r(?:[a-d]x|[sd]i|[bs]p|[89]|1[0-5])"
             extended_lea_base = r"[89]|1[0145]"
             lea_base = rf"r(?:{legacy_lea_base}|{extended_lea_base})"
-            self.X86_SUBS = [
-                *self._nop_substitutions(),
-                # Exchange logical operations on the same 64-bit register.
-                # A 32-bit OR or AND would clear the upper 32 bits.
-                (
-                    ((re.compile(rf"^test (?P<a>{register}), (?P<b>(?P=a))$"),), "test {a}, {b}", "test"),
-                    ((re.compile(rf"^or (?P<a>{register}), (?P<b>(?P=a))$"),), "or {a}, {b}", "or"),
-                    ((re.compile(rf"^and (?P<a>{register}), (?P<b>(?P=a))$"),), "and {a}, {b}", "and"),
-                ),
-            ]
+            self.X86_SUBS = [*self._nop_substitutions()]
 
             # Use a 64-bit LEA base and a 32-bit destination to copy the low 32 bits.
             destination = rf"(?P<a>{register32})"
@@ -99,13 +65,19 @@ class X86Handler:
                     ((lea,), "lea {a}, [r{b}]", "lea"),
                 ))
 
-        # Exchange OR and AND when both operands are the same 32-bit register.
-        # Include TEST in 32-bit mode because the register write preserves the full value.
-        logical_mnemonics = ("test", "or", "and") if self.bits == 32 else ("or", "and")
-        self.X86_SUBS.append(tuple(
-            ((re.compile(rf"^{mnemonic} (?P<a>{register32}), (?P=a)$"),), f"{mnemonic} {{a}}, {{a}}", mnemonic)
-            for mnemonic in logical_mnemonics
-        ))
+        register_sizes = (register32,) if self.bits == 32 else (register32, register)
+
+        # Exchange logical operations when both operands are the same register.
+        # Do not exchange 32-bit TEST with OR or AND because they clear the upper 32 bits in 64-bit mode.
+        logical_groups = ((register, ("test", "or", "and")),)
+        if self.bits == 64:
+            logical_groups += ((register32, ("or", "and")),)
+        for logical_register, mnemonics in logical_groups:
+            self.X86_SUBS.append(tuple(
+                ((re.compile(rf"^{mnemonic} (?P<a>{logical_register}), (?P=a)$"),),
+                 f"{mnemonic} {{a}}, {{a}}", mnemonic)
+                for mnemonic in mnemonics
+            ))
 
         # Exchange arithmetic instructions with an 8-bit immediate of zero.
         # Use the full register for CMP so the replacement preserves all its bits.
@@ -133,8 +105,7 @@ class X86Handler:
 
         # Replace zeroing AND with XOR and a one-byte NOP.
         # Both instructions leave AF undefined.
-        and_zero_registers = (register32,) if self.bits == 32 else (register32, register)
-        for and_zero_register in and_zero_registers:
+        for and_zero_register in register_sizes:
             and_zero = re.compile(rf"^and (?P<a>{and_zero_register}), (?:0x)?0$")
             self.X86_SUBS.append((
                 ((and_zero,), "and {a}, 0", "and"),
@@ -142,9 +113,8 @@ class X86Handler:
             ))
 
         # Preserve the processor-masked immediate count for each shift.
-        shift_registers = (register32,) if self.bits == 32 else (register32, register)
         for mnemonic in ("shl", "shr", "sar"):
-            for shift_register in shift_registers:
+            for shift_register in register_sizes:
                 shift = re.compile(
                     rf"^{mnemonic} (?P<a>{shift_register}), (?P<count>-?(?:0x[0-9a-f]+|[0-9]+))$"
                 )
@@ -190,8 +160,7 @@ class X86Handler:
                 ))
 
         # Exchange the base and index in LEA when the scale is one and there is no displacement.
-        lea_destinations = (register32,) if self.bits == 32 else (register32, register)
-        for destination in lea_destinations:
+        for destination in register_sizes:
             lea_pair = re.compile(
                 rf"^lea (?P<a>{destination}), \[(?P<b>{lea_base}) \+ (?P<c>(?!(?P=b)\b){lea_base})\]$"
             )
@@ -200,38 +169,36 @@ class X86Handler:
                 ((), "lea {a}, [{c} + {b}]", None),
             ))
 
-        # Reverse the order of two different registers of the same size in TEST.
-        test_registers = (register32,) if self.bits == 32 else (register32, register)
-        for test_register in test_registers:
-            test_pair = re.compile(rf"^test (?P<a>{test_register}), (?P<b>(?!(?P=a)\b){test_register})$")
-            self.X86_SUBS.append((
-                ((test_pair,), "test {a}, {b}", "test"),
-                ((), "test {b}, {a}", None),
-            ))
-
-        # Exclude EAX and RAX to use the ModR/M encoding in both operand orders.
+        # Exclude EAX and RAX from XCHG to use the ModR/M encoding in both operand orders.
         xchg_registers = (r"e(?:[b-d]x|[sd]i|[bs]p)",)
         if self.bits == 64:
             xchg_registers += (r"r(?:[b-d]x|[sd]i|[bs]p|[89]|1[0-5])",)
-        # Reverse the order of two different registers of the same size in XCHG.
-        for xchg_register in xchg_registers:
-            xchg_pair = re.compile(rf"^xchg (?P<a>{xchg_register}), (?P<b>(?!(?P=a)\b){xchg_register})$")
-            self.X86_SUBS.append((
-                ((xchg_pair,), "xchg {a}, {b}", "xchg"),
-                ((), "xchg {b}, {a}", None),
-            ))
+
+        # Reverse the order of two different registers of the same size.
+        for mnemonic, pair_registers in (("test", register_sizes), ("xchg", xchg_registers)):
+            for pair_register in pair_registers:
+                pair = re.compile(
+                    rf"^{mnemonic} (?P<a>{pair_register}), (?P<b>(?!(?P=a)\b){pair_register})$"
+                )
+                self.X86_SUBS.append((
+                    ((pair,), f"{mnemonic} {{a}}, {{b}}", mnemonic),
+                    ((), f"{mnemonic} {{b}}, {{a}}", None),
+                ))
 
         # Exchange `cmp edx, edx` and `cmp ecx, ecx`.
         # Both instructions set the flags to the same values.
-        self.X86_SUBS.append((
-            ((re.compile(r"^cmp edx, edx$"),), "cmp edx, edx", "cmp"),
-            ((re.compile(r"^cmp ecx, ecx$"),), "cmp ecx, ecx", "cmp"),
+        self.X86_SUBS.append(tuple(
+            (
+                (re.compile(rf"^cmp {cmp_register}, {cmp_register}$"),),
+                f"cmp {cmp_register}, {cmp_register}",
+                "cmp",
+            )
+            for cmp_register in ("edx", "ecx")
         ))
 
         if self.risky:
             self.mutables |= {"xor"}
-            add_shl_registers = (register32,) if self.bits == 32 else (register32, register)
-            for add_shl_register in add_shl_registers:
+            for add_shl_register in register_sizes:
                 add_self = re.compile(rf"^add (?P<a>{add_shl_register}), (?P=a)$")
                 shl_one = re.compile(rf"^shl (?P<a>{add_shl_register}), (?:0x)?1$")
                 # ADD defines AF, but SHL leaves it undefined.
@@ -248,9 +215,10 @@ class X86Handler:
             # Exchange XOR and SUB to set a register to zero.
             # XOR leaves the auxiliary carry flag (AF) undefined.
             # SUB clears AF when both operands are the same.
-            self.X86_SUBS.append((
-                ((re.compile(rf"^xor (?P<a>{xor_sub_reg}), (?P<b>(?P=a))$"),), "xor {a}, {b}", "xor"),
-                ((re.compile(rf"^sub (?P<a>{xor_sub_reg}), (?P<b>(?P=a))$"),), "sub {a}, {b}", "sub"),
+            self.X86_SUBS.append(tuple(
+                ((re.compile(rf"^{mnemonic} (?P<a>{xor_sub_reg}), (?P<b>(?P=a))$"),),
+                 f"{mnemonic} {{a}}, {{b}}", mnemonic)
+                for mnemonic in ("xor", "sub")
             ))
 
             if self.bits == 32:
@@ -288,24 +256,39 @@ class X86Handler:
                     self._matches_by_mnemonic.setdefault(mnemonic, []).append((group, entry))
         self._refresh_nop_replacements()
 
+    def get_nops(self, size, prev_ins_size=0):
+        if size == 1:
+            return "nop"
+        if size == 2:
+            # Execution can start at the prefix or at the NOP opcode.
+            # Segment overrides have no effect because this NOP has no memory operand.
+            prefixes = (
+                0x66,  # This is the operand-size override prefix.
+                0x26,  # This is the ES segment override prefix.
+                0x2e,  # This is the CS segment override prefix.
+                0x36,  # This is the SS segment override prefix.
+                0x3e,  # This is the DS segment override prefix.
+                0x64,  # This is the FS segment override prefix.
+                0x65,  # This is the GS segment override prefix.
+                0x67,  # This is the address-size override prefix.
+            )
+            if self.bits == 64:
+                prefixes += (0x40, 0x48)  # These REX prefixes have no effect on NOP.
+            return f".byte {self.random.choice(prefixes):#04x}, 0x90"
+        if size == 3:
+            two_byte_nop = self.get_nops(2)
+            return self.random.choice((f"nop; {two_byte_nop}", f"{two_byte_nop}; nop"))
+        if size == 4:
+            return f"{self.get_nops(2)}; {self.get_nops(2)}"
+
     def _nop_substitutions(self):
         """Return NOP substitutions shared by 32-bit and 64-bit modes."""
         return [
-            # Replace four consecutive NOPs with two two-byte NOPs.
             (
-                ((re.compile(r"^nop$"),) * 4, "nop; nop; nop; nop", "nop"),
-                ((), self._nop_replacement(4), None),
-            ),
-            # Replace three consecutive NOPs with a two-byte NOP and a one-byte NOP.
-            (
-                ((re.compile(r"^nop$"),) * 3, "nop; nop; nop", "nop"),
-                ((), self._nop_replacement(3), None),
-            ),
-            # Replace two consecutive NOPs with one two-byte NOP.
-            (
-                ((re.compile(r"^nop$"),) * 2, "nop; nop", "nop"),
-                ((), self._nop_replacement(2), None),
-            ),
+                ((re.compile(r"^nop$"),) * size, "; ".join(("nop",) * size), "nop"),
+                ((), self._nop_replacement(size), None),
+            )
+            for size in (4, 3, 2)
         ]
 
     def _nop_replacement(self, size, template="{nop}"):
