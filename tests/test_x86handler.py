@@ -148,16 +148,15 @@ class X86HandlerTest(unittest.TestCase):
     def test_nop_patch_preserves_each_entry_byte(self):
         for bits in (32, 64):
             handler = X86Handler(bits, force_replace=True)
-            pairs = {"6690", "2690", "2e90", "3690", "3e90"}
+            pairs = {"6690", "2690", "2e90", "3690", "3e90", "6490", "6590", "6790"}
             if bits == 64:
-                pairs.add("4890")
+                pairs.update(("4090", "4890"))
             expected = {
                 1: {"90"},
                 2: pairs,
                 3: {pair + "90" for pair in pairs} | {"90" + pair for pair in pairs},
+                4: {first + second for first in pairs for second in pairs},
             }
-            if bits == 64:
-                expected[4] = {first + second for first in pairs for second in pairs}
 
             with patch("metame.x86handler.random.choice", side_effect=random.Random(42).choice):
                 for size, encodings in expected.items():
@@ -165,8 +164,8 @@ class X86HandlerTest(unittest.TestCase):
                         actual = {handler.assemble_code(handler.get_nops(size)) for _ in range(512)}
                         self.assertEqual(actual, encodings)
 
-            nops = [self.operation(handler, 0x1000 + index, "nop") for index in range(3)]
-            for size in (2, 3):
+            nops = [self.operation(handler, 0x1000 + index, "nop") for index in range(4)]
+            for size in (2, 3, 4):
                 with self.subTest(bits=bits, patch_size=size):
                     [replacement] = handler.replace_fcn_opcodes({"ops": nops[:size]})
                     self.assertEqual(replacement["offset"], 0x1000)

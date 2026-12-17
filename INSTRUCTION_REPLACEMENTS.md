@@ -19,6 +19,7 @@ The `→` symbol shows a replacement that works in one direction.
 | `mov reg, reg` → one two-byte `nop` | Both operands are the same 32-bit general-purpose register. |
 | Two one-byte `nop` instructions → one two-byte `nop` | Each original `nop` has the encoding `90`. |
 | Three one-byte `nop` instructions → one two-byte `nop` and one one-byte `nop`, in either order | Each original `nop` has the encoding `90`. |
+| Four one-byte `nop` instructions → two two-byte `nop` instructions | Each original `nop` has the encoding `90`. |
 | `test reg, reg` ↔ `or reg, reg` ↔ `and reg, reg` | Both operands are the same 32-bit general-purpose register. |
 | `and reg, 0` → `xor reg, reg; nop` | The register is a 32-bit general-purpose register. The original encoding uses opcode `83` and an immediate byte of zero. |
 | `add reg, 0` ↔ `sub reg, 0` ↔ `cmp reg, 0` | The register is a 32-bit general-purpose register. The encoding uses an 8-bit immediate. |
@@ -54,6 +55,7 @@ The `pop` or `popfd` restores `esp` but leaves the written bytes in stack memory
 | --- | --- |
 | Two one-byte `nop` instructions → one two-byte `nop` | Each original `nop` has the encoding `90`. |
 | Three one-byte `nop` instructions → one two-byte `nop` and one one-byte `nop`, in either order | Each original `nop` has the encoding `90`. |
+| Four one-byte `nop` instructions → two two-byte `nop` instructions | Each original `nop` has the encoding `90`. |
 | `test reg, reg` ↔ `or reg, reg` ↔ `and reg, reg` | Both operands are the same 64-bit general-purpose register. |
 | `or reg, reg` ↔ `and reg, reg` | Both operands are the same 32-bit general-purpose register. |
 | `and reg, 0` → `xor reg, reg; nop` | The register is a 32-bit or 64-bit general-purpose register. The original encoding uses opcode `83` and an immediate byte of zero. |
@@ -83,8 +85,8 @@ The 64-bit general-purpose registers include `r8` through `r15`.
 ## Encoding and flag details
 
 - A two-byte `nop` has one prefix byte followed by `90`.
-  The prefix can be `66`, `26`, `2e`, `36`, or `3e` in both modes.
-  In 64-bit mode, the prefix can also be `48`.
+  The prefix can be `66`, `26`, `2e`, `36`, `3e`, `64`, `65`, or `67` in both modes.
+  In 64-bit mode, the prefix can also be `40` or `48`.
 - The `shl`, `shr`, and `sar` replacements apply to the register form with opcode byte `c1` and an immediate count byte.
 - A 32-bit shift replacement changes the upper three count bits and keeps the lower five bits.
 - A 64-bit shift replacement changes the upper two count bits and keeps the lower six bits.

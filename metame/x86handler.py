@@ -15,14 +15,17 @@ class X86Handler:
                 0x2e,  # This is the CS segment override prefix.
                 0x36,  # This is the SS segment override prefix.
                 0x3e,  # This is the DS segment override prefix.
+                0x64,  # This is the FS segment override prefix.
+                0x65,  # This is the GS segment override prefix.
+                0x67,  # This is the address-size override prefix.
             )
             if self.bits == 64:
-                prefixes += (0x48,)  # This is the REX.W prefix.
+                prefixes += (0x40, 0x48)  # These REX prefixes have no effect on NOP.
             return f".byte {self.random.choice(prefixes):#04x}, 0x90"
         if size == 3:
             two_byte_nop = self.get_nops(2)
             return self.random.choice((f"nop; {two_byte_nop}", f"{two_byte_nop}; nop"))
-        if size == 4 and self.bits == 64:
+        if size == 4:
             return f"{self.get_nops(2)}; {self.get_nops(2)}"
 
     def __init__(self, bits, debug=False, force_replace=False, *, risky=False, seed=None):
@@ -62,6 +65,11 @@ class X86Handler:
                     ((re.compile(r"^mov (?P<a>e..), (?P<b>(?P=a))$"),), "mov {a}, {b}", "mov"),
                     ((), self._nop_replacement(2), None),
                 ),
+                # Replace four consecutive NOPs with two two-byte NOPs.
+                (
+                    ((re.compile(r"^nop$"),) * 4, "nop; nop; nop; nop", "nop"),
+                    ((), self._nop_replacement(4), None),
+                ),
                 # Replace three consecutive NOPs with a two-byte NOP and a one-byte NOP.
                 (
                     ((re.compile(r"^nop$"),) * 3, "nop; nop; nop", "nop"),
@@ -79,6 +87,11 @@ class X86Handler:
             extended_lea_base = r"[89]|1[0145]"
             lea_base = rf"r(?:{legacy_lea_base}|{extended_lea_base})"
             self.X86_SUBS = [
+                # Replace four consecutive NOPs with two two-byte NOPs.
+                (
+                    ((re.compile(r"^nop$"),) * 4, "nop; nop; nop; nop", "nop"),
+                    ((), self._nop_replacement(4), None),
+                ),
                 # Replace three consecutive NOPs with a two-byte NOP and a one-byte NOP.
                 (
                     ((re.compile(r"^nop$"),) * 3, "nop; nop; nop", "nop"),
