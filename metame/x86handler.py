@@ -65,21 +65,7 @@ class X86Handler:
                     ((re.compile(r"^mov (?P<a>e..), (?P<b>(?P=a))$"),), "mov {a}, {b}", "mov"),
                     ((), self._nop_replacement(2), None),
                 ),
-                # Replace four consecutive NOPs with two two-byte NOPs.
-                (
-                    ((re.compile(r"^nop$"),) * 4, "nop; nop; nop; nop", "nop"),
-                    ((), self._nop_replacement(4), None),
-                ),
-                # Replace three consecutive NOPs with a two-byte NOP and a one-byte NOP.
-                (
-                    ((re.compile(r"^nop$"),) * 3, "nop; nop; nop", "nop"),
-                    ((), self._nop_replacement(3), None),
-                ),
-                # Replace two consecutive NOPs with one two-byte NOP.
-                (
-                    ((re.compile(r"^nop$"),) * 2, "nop; nop", "nop"),
-                    ((), self._nop_replacement(2), None),
-                ),
+                *self._nop_substitutions(),
             ]
         else:
             register32 = rf"(?:{register32}|r(?:[89]|1[0-5])d)"
@@ -87,21 +73,7 @@ class X86Handler:
             extended_lea_base = r"[89]|1[0145]"
             lea_base = rf"r(?:{legacy_lea_base}|{extended_lea_base})"
             self.X86_SUBS = [
-                # Replace four consecutive NOPs with two two-byte NOPs.
-                (
-                    ((re.compile(r"^nop$"),) * 4, "nop; nop; nop; nop", "nop"),
-                    ((), self._nop_replacement(4), None),
-                ),
-                # Replace three consecutive NOPs with a two-byte NOP and a one-byte NOP.
-                (
-                    ((re.compile(r"^nop$"),) * 3, "nop; nop; nop", "nop"),
-                    ((), self._nop_replacement(3), None),
-                ),
-                # Replace two consecutive NOPs with one two-byte NOP.
-                (
-                    ((re.compile(r"^nop$"),) * 2, "nop; nop", "nop"),
-                    ((), self._nop_replacement(2), None),
-                ),
+                *self._nop_substitutions(),
                 # Exchange logical operations on the same 64-bit register.
                 # A 32-bit OR or AND would clear the upper 32 bits.
                 (
@@ -311,6 +283,26 @@ class X86Handler:
                 if mnemonic is not None:
                     self._matches_by_mnemonic.setdefault(mnemonic, []).append((group, entry))
         self._refresh_nop_replacements()
+
+    def _nop_substitutions(self):
+        """Return NOP substitutions shared by 32-bit and 64-bit modes."""
+        return [
+            # Replace four consecutive NOPs with two two-byte NOPs.
+            (
+                ((re.compile(r"^nop$"),) * 4, "nop; nop; nop; nop", "nop"),
+                ((), self._nop_replacement(4), None),
+            ),
+            # Replace three consecutive NOPs with a two-byte NOP and a one-byte NOP.
+            (
+                ((re.compile(r"^nop$"),) * 3, "nop; nop; nop", "nop"),
+                ((), self._nop_replacement(3), None),
+            ),
+            # Replace two consecutive NOPs with one two-byte NOP.
+            (
+                ((re.compile(r"^nop$"),) * 2, "nop; nop", "nop"),
+                ((), self._nop_replacement(2), None),
+            ),
+        ]
 
     def _nop_replacement(self, size, template="{nop}"):
         index = len(self._nop_templates)
